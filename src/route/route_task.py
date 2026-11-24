@@ -49,6 +49,22 @@ async def get_avg_task_grade_by_user_id(
     return await serv_fact.get_avg_grade_task_make_date_range()
 
 
+@route_task.get("/{task_id}/transactions", status_code=200, response_model=list[dict])
+async def get_task_stage_transactions(
+        ctx: Annotated[
+            BaseContext,
+            Depends(build_context_with_filters())
+        ],
+):
+    serv_fact = build_service(
+        repository_cls=TaskRepository,
+        service_cls=TaskService,
+        session=ctx.session,
+        ctx=ctx,
+    )
+    return await serv_fact.get_task_stage_transactions()
+
+
 @route_task.get("/{task_id}", status_code=200, response_model=TaskSchema)
 async def get_task_by_id(
         ctx: Annotated[
@@ -107,7 +123,7 @@ async def update_task_by_id_status(
                               service_cls=TaskService,
                               session=ctx.session,
                               ctx=ctx)
-    return await serv_fact.update_task_status(data=data)
+    return await serv_fact.update_task_stage(data=data)
 
 
 @route_task.patch(

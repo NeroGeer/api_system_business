@@ -1,14 +1,43 @@
-from sqlalchemy import select, exists, and_, func
-from datetime import datetime, UTC, date
+from datetime import UTC, date, datetime
 
-from src.models.model_tasks import Task, TeamTaskStage, TeamStageTransition
+from sqlalchemy import and_, exists, func, select
+from sqlalchemy.orm import selectinload
+
+from src.models.model_tasks import (
+    Task, TaskStageEvent, TeamTaskStage, TeamStageTransition,
+)
 from src.database.database import SessionDep
-from src.models.model_team import TeamMember
+from src.scheme.schemas_team import TeamRole
+from src.models.model_team import Team, TeamMember
 
 
 class TaskRepository:
     def __init__(self, session: SessionDep):
         self.session = session
+
+    async def lock_team(self, team_id: int) -> None:
+        await self.session.execute(
+            select(Team.id).where(Team.id == team_id).with_for_update()
+        )
+
+    async def get_stage_history(self, task_id: int) -> list[dict]:
+        result = await self.session.scalars(
+            select(TaskStageEvent.payload)
+            .where(TaskStageEvent.task_id == task_id)
+            .order_by(TaskStageEvent.id)
+        )
+        return list(result.all())
+
+    async def save_stage_change(self, task: Task, event: dict) -> Task:
+        self.session.add(TaskStageEvent(task_id=task.id, payload=event))
+        return await self._save(task)
+
+    async def is_manager(self, user_id: int, team_id: int) -> bool:
+        return bool(await self.session.scalar(select(exists().where(
+            TeamMember.user_id == user_id,
+            TeamMember.team_id == team_id,
+            TeamMember.role == TeamRole.manager,
+        ))))
 
     async def validate_team(
             self,
@@ -27,10 +56,14 @@ class TaskRepository:
             start_dt: date | None = None,
             end_dt: date | None = None,
     ):
-        stmt = select(Task).where(Task.team_id == team_id, Task.deleted_at.is_(None))
+        stmt = (
+            select(Task)
+            .options(selectinload(Task.stage), selectinload(Task.executor))
+            .where(Task.team_id == team_id, Task.deleted_at.is_(None))
+        )
 
         if start_dt is not None and end_dt is not None:
-            stmt = stmt.where(and_(Task.deadline >= start_dt, Task.deadline <= end_dt))
+            stmt = stmt.where(and_(Task.deadline >= start_dt, Task.deadline < end_dt))
 
         if executor_user_id is not None:
             stmt = stmt.where(Task.executor_user_id == executor_user_id)
@@ -42,7 +75,10 @@ class TaskRepository:
     async def get_task_id(self, task_id: int, team_id: int) -> Task | None:
 
         return await self.session.scalar(
-            select(Task).where(
+            select(Task)
+            .options(selectinload(Task.stage), selectinload(Task.executor))
+            .execution_options(populate_existing=True)
+            .where(
                 Task.id == task_id, Task.team_id == team_id, Task.deleted_at.is_(None),
             )
         )
@@ -73,16 +109,14 @@ class TaskRepository:
 
         self.session.add(data)
         await self.session.commit()
-        await self.session.refresh(data)
-        return data
+        return await self.get_task_id(task_id=data.id, team_id=data.team_id)
 
     async def update(
             self,
             task: Task,
     ):
         await self.session.commit()
-        await self.session.refresh(task)
-        return task
+        return await self.get_task_id(task_id=task.id, team_id=task.team_id)
 
     async def delete(self, task: Task) -> None:
         task.deleted_at = datetime.now(UTC)

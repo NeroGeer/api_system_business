@@ -1,4 +1,5 @@
-from sqlalchemy import insert
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 import src.models.model_user as md
 from src.core.security.hash_password import hash_password
@@ -13,10 +14,10 @@ def get_roles_data():
 
 
 permissions_data = [
-    {"name": "admin.panel.access"},
-    {"name": "user.create"},
-    {"name": "user.view"},
-    {"name": "profile.edit"},
+    {"id": 1, "name": "admin.panel.access"},
+    {"id": 2, "name": "user.create"},
+    {"id": 3, "name": "user.view"},
+    {"id": 4, "name": "profile.edit"},
 ]
 
 role_permissions_data = [
@@ -44,17 +45,37 @@ def get_users_data():
     ]
 
 
-user_roles_data = [
-    {"user_id": 1, "role_id": 1},  # user 1 → admin
-    {"user_id": 2, "role_id": 2},  # user 2 → user
-]
+async def insert_rbac_data(conn, *, include_demo_users: bool = False):
+    """Create RBAC reference data; optionally add fixed test/demo accounts."""
+    await conn.execute(
+        pg_insert(md.Role).values(get_roles_data()).on_conflict_do_nothing()
+    )
+    await conn.execute(
+        pg_insert(md.Permission).values(permissions_data).on_conflict_do_nothing()
+    )
+    await conn.execute(
+        pg_insert(md.role_permissions).values(role_permissions_data).on_conflict_do_nothing()
+    )
 
-
-async def insert_rbac_data(conn):
-    await conn.execute(insert(md.Role), get_roles_data())
-    await conn.execute(insert(md.Permission), permissions_data)
-    await conn.execute(insert(md.role_permissions), role_permissions_data)
-
-    await conn.execute(insert(md.User), get_users_data())
-
-    await conn.execute(insert(md.user_roles), user_roles_data)
+    if include_demo_users:
+        demo_users = get_users_data()
+        await conn.execute(
+            pg_insert(md.User).values(demo_users).on_conflict_do_nothing()
+        )
+        result = await conn.execute(
+            select(md.User.id, md.User.email).where(
+                md.User.email.in_([item["email"] for item in demo_users])
+            )
+        )
+        role_by_email = {
+            "admin@test.com": 1,
+            "user@test.com": 2,
+        }
+        assignments = [
+            {"user_id": row.id, "role_id": role_by_email[row.email]}
+            for row in result
+        ]
+        if assignments:
+            await conn.execute(
+                pg_insert(md.user_roles).values(assignments).on_conflict_do_nothing()
+            )

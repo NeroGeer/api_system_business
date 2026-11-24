@@ -88,3 +88,8 @@ def test_has_permission_multiple_roles():
     )
 
     assert has_permission(user, "task_edit") is True
+
+def test_has_role_supports_generator_iterables():
+    user = DummyUser(roles=[DummyRole("admin")])
+    required = (role for role in [UserRole.admin])
+    assert has_role(user, required) is True

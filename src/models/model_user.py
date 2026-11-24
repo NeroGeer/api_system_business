@@ -36,15 +36,15 @@ class PermissionResult:
 role_permissions = Table(
     "role_permissions",
     Base.metadata,
-    Column("role_id", ForeignKey("roles.id", ondelete="CASCADE")),
-    Column("permission_id", ForeignKey("permissions.id", ondelete="CASCADE")),
+    Column("role_id", ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True),
+    Column("permission_id", ForeignKey("permissions.id", ondelete="CASCADE"), primary_key=True),
 )
 
 user_roles = Table(
     "user_roles",
     Base.metadata,
-    Column("user_id", ForeignKey("users.id", ondelete="CASCADE")),
-    Column("role_id", ForeignKey("roles.id", ondelete="CASCADE")),
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("role_id", ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True),
 )
 
 
@@ -104,11 +104,11 @@ class User(Base):
     )
 
     created_meetings: Mapped[List["Meeting"]] = relationship(
-        back_populates="creator", lazy="selectin"
+        back_populates="creator", lazy="selectin", cascade="all, delete-orphan"
     )
 
     meeting_participations: Mapped[List["MeetingParticipant"]] = relationship(
-        back_populates="user", lazy="selectin"
+        back_populates="user", lazy="selectin", cascade="all, delete-orphan"
     )
 
     tasks: Mapped[list["Task"]] = relationship(

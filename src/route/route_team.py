@@ -73,9 +73,6 @@ async def update_member_role_in_team_by_id(
 ):
     ctx.require_admin()
 
-    serv_fact = build_service(service_cls=UserService, repository_cls=UserRepository, session=ctx.session)
-    await serv_fact.get_user_id(data.user_id)
-
     serv_fact = build_service(repository_cls=TeamRepository, service_cls=TeamService,
                               session=ctx.session, ctx=ctx)
     result = await serv_fact.update_member_role(data=data)

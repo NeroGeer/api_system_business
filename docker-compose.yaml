@@ -13,11 +13,28 @@ services:
       - "8000:8000"
     env_file:
       - src/.env
+    environment:
+      APP_CONFIG__APP__DEBUG_MODE_DROP_BASE: "false"
     depends_on:
       pg:
         condition: service_healthy
       redis:
         condition: service_started
+      init-db:
+        condition: service_completed_successfully
+    networks:
+      - api_business_network
+
+  init-db:
+    build: .
+    command: ["python", "-m", "src.database.init_db"]
+    env_file:
+      - src/.env
+    environment:
+      APP_CONFIG__APP__DEBUG_MODE_DROP_BASE: "false"
+    depends_on:
+      pg:
+        condition: service_healthy
     networks:
       - api_business_network
 
@@ -29,7 +46,7 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -47,7 +64,7 @@ services:
       PGADMIN_DEFAULT_EMAIL: admin@admin.com
       PGADMIN_DEFAULT_PASSWORD: admin
     ports:
-      - "5050:80"
+      - "127.0.0.1:5050:80"
     depends_on:
       - pg
     networks:
@@ -57,11 +74,12 @@ services:
     container_name: redis_api_business
     image: redis:7
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     networks:
       - api_business_network
 
   prometheus:
+    profiles: ["monitoring"]
     image: prom/prometheus:v2.52.0
     volumes:
       - ./prometheus/config.yml:/etc/prometheus/prometheus.yml
@@ -71,6 +89,7 @@ services:
       - api_business_network
 
   grafana:
+    profiles: ["monitoring"]
     image: grafana/grafana:5.1.0
     volumes:
       - ./grafana/dashboards:/etc/grafana/provisioning/dashboards

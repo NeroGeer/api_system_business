@@ -7,6 +7,7 @@ from src.services.task_stage_services import StageManagementService
 from src.scheme.schemas_task_stage import (
     StageSchema,
     StageSchemaRead,
+    TransitionItem,
     StageCreate,
     UpdateStageRename,
     ConfigRead,
@@ -34,7 +35,24 @@ async def get_all_stage(
     return await serv_fact.get_stages_by_team_id()
 
 
-@route_stage.get("/{stage_id}", status_code=200, response_model=StageSchema)
+@route_stage.get("/stage/config", response_model=ConfigRead, include_in_schema=False)
+@route_stage.get("/config", response_model=ConfigRead)
+async def get_stage_config(
+        ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+):
+    serv_fact = build_service(StageRepository, StageManagementService, ctx.session, ctx)
+    return await serv_fact.get_config()
+
+
+@route_stage.get("/transitions", response_model=list[TransitionItem])
+async def get_stage_transitions(
+        ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+):
+    serv_fact = build_service(StageRepository, StageManagementService, ctx.session, ctx)
+    return await serv_fact.get_transitions()
+
+
+@route_stage.get("/{stage_id}", status_code=200, response_model=StageSchemaRead)
 async def get_stage_by_id(
         ctx: Annotated[
             BaseContext,
@@ -78,7 +96,7 @@ async def update_task_by_id(
     return await serv_fact.update_name_stage(data=data)
 
 
-@route_stage.delete("/delete-stage/{stage_id}", status_code=204)
+@route_stage.delete("/delete-stage/{stage_id}", status_code=200)
 async def delete_stage_by_id(
         ctx: Annotated[
             BaseContext,
@@ -92,21 +110,8 @@ async def delete_stage_by_id(
     return await serv_fact.delete_middle_stage()
 
 
-@route_stage.get("/stage/config", response_model=ConfigRead)
-async def get_stage_config(
-        ctx: Annotated[
-            BaseContext,
-            Depends(build_context_with_filters())
-        ],
-):
-    serv_fact = build_service(repository_cls=StageRepository,
-                              service_cls=StageManagementService,
-                              session=ctx.session,
-                              ctx=ctx)
-    return await serv_fact.get_config()
-
-
-@route_stage.put("/stage/transitions", response_model=ConfigRead)
+@route_stage.put("/stage/transitions", response_model=ConfigRead, include_in_schema=False)
+@route_stage.put("/transitions", response_model=ConfigRead)
 async def replace_transitions_task_stage(
         ctx: Annotated[
             BaseContext,
@@ -118,4 +123,4 @@ async def replace_transitions_task_stage(
                               service_cls=StageManagementService,
                               session=ctx.session,
                               ctx=ctx)
-    return await serv_fact.replace_transitions(transitions=data)
+    return await serv_fact.replace_transitions(transitions=data.transitions)

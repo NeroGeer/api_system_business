@@ -61,7 +61,7 @@ class TaskCreateSchema(BaseModel):
     description: str
     title: str
 
-    deadline: datetime | None = None
+    deadline: datetime
 
 
 class UpdateTaskSchema(BaseModel):
@@ -77,7 +77,7 @@ class UpdateTaskStageSchema(BaseModel):
 
 
 class UpdateTaskExecutorSchema(BaseModel):
-    executor_user_id: int | None = None
+    executor_user_id: int | None
 
 
 class OutAVGGradeTaskSchema(BaseModel):

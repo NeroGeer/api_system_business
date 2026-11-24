@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, List
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, event
+from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.models.model_base import Base
@@ -114,25 +114,3 @@ class MeetingParticipant(Base):
     def __repr__(self):
         return f"User email{self.user.email} -> Meeting - {self.meeting.title}"
 
-
-@event.listens_for(Meeting, "before_insert")
-def set_team_id(mapper, connection, target):
-    """
-    Automatically assigns a team to the meeting based on creator membership
-    if team_id is not explicitly provided.
-    """
-    if target.team_id is not None:
-        return
-
-    result = connection.execute(
-        """
-        SELECT team_id
-        FROM team_members
-        WHERE user_id = :user_id
-        LIMIT 1
-        """,
-        {"user_id": target.creator_id},
-    ).fetchone()
-
-    if result:
-        target.team_id = result[0]

@@ -1,19 +1,20 @@
-from typing import Iterable
+from collections.abc import Iterable
 
 from src.exceptions import exceptions as c_exp
 from src.logger.logger import logger
 from src.scheme.schemas_team import TeamRole
 from src.models.model_tasks import TeamTaskStage
-from src.scheme.schemas_task_stage import StageCreate, StageSchemaRead, UpdateStageRename, StageType, TransitionItem
+from src.scheme.schemas_task_stage import (
+    StageCreate, StageSchemaRead, StageSchema, ConfigRead, UpdateStageRename,
+    StageType, TransitionItem,
+)
 from src.database.database import RedisStageService
 
 
 class StageManagementService:
     """
-    Manages a team's workflow definition only.
-
-    It deliberately does NOT implement task transitions. A separate transition
-    service should consume this configuration later.
+    Manages a team's workflow definition. TaskService consumes the configured
+    transition graph when validating an individual task's stage change.
     """
 
     def __init__(self, repo, context=None):
@@ -71,7 +72,10 @@ class StageManagementService:
             logger.warning(f"Team no found with ID: {team_id}")
             raise c_exp.TeamNotFoundError()
 
-        return list(result.scalars().all())
+        return StageSchema(
+            team_id=team_id,
+            stages=[StageSchemaRead.from_orm_stage(stage) for stage in result.scalars().all()],
+        )
 
     async def get_stages_id_by_team_id(self):
 
@@ -86,7 +90,7 @@ class StageManagementService:
             logger.warning(f"Stage {stage_id} not found")
             raise c_exp.StageNotFoundError(f"Stage {stage_id} not found")
 
-        return result.scalars().all()
+        return StageSchemaRead.from_orm_stage(result)
 
     async def create_middle_stage(self, data: StageCreate) -> StageSchemaRead:
 
@@ -116,9 +120,9 @@ class StageManagementService:
             )
 
             # Valid insertion points are after OPEN and at/before END.
-            if position < 1 <= end_position:
+            if not 1 <= position <= end_position:
                 raise c_exp.InvalidStageOperationError(
-                    "MIDDLE can only be inserted after OPEN"
+                    "MIDDLE can only be inserted after OPEN and before END"
                 )
 
             await self.repo.update_positions_up(team_id, position)
@@ -162,6 +166,7 @@ class StageManagementService:
 
         team_id = self.ctx.scope.team_id
         stage_id = self.ctx.scope.stage_id
+        redis = RedisStageService(redis=self.ctx.redis)
 
         permission_check = await self.ctx.require_admin_or_team_role_or_executor()
         is_privileged = permission_check.is_admin or permission_check.is_team_role
@@ -191,12 +196,33 @@ class StageManagementService:
                 )
 
             deleted_position = result.position
+            await self.repo.delete_stage_transitions(team_id, stage_id)
             await self.repo.delete(result)
-            await self.repo.update_positions_down(
-                team_id, deleted_position
-            )
+            await self.repo.update_positions_down(team_id, deleted_position)
+            await redis.invalidate_team_transitions(team_id)
 
             return {"message": "Stage deleted"}
+
+    async def get_config(self) -> ConfigRead:
+        """Return the complete workflow definition for a team."""
+        team_id = self.ctx.scope.team_id
+        await self.ctx.require_admin_or_team_role_or_executor(
+            team_role={TeamRole.manager, TeamRole.employee}
+        )
+        if not await self.repo.check_team(team_id):
+            raise c_exp.TeamNotFoundError()
+
+        stages_result = await self.repo.get(team_id)
+        stages = [
+            StageSchemaRead.from_orm_stage(stage)
+            for stage in stages_result.scalars().all()
+        ]
+        transitions_result = await self.repo.get_list_transitions(team_id)
+        transitions = [
+            TransitionItem(from_=item.from_stage_id, to=item.to_stage_id)
+            for item in transitions_result.scalars().all()
+        ]
+        return ConfigRead(team_id=team_id, stages=stages, transitions=transitions)
 
     async def get_transitions(self):
         team_id = self.ctx.scope.team_id
@@ -260,7 +286,7 @@ class StageManagementService:
 
                 if pair in seen:
                     raise c_exp.InvalidTransitionConfigurationError(
-                        f"patch already: {pair[0]} -> {pair[1]}"
+                        f"Duplicate transition: {pair[0]} -> {pair[1]}"
                     )
                 seen.add(pair)
                 normalized.append(pair)
@@ -280,11 +306,22 @@ class StageManagementService:
             if invalid:
                 raise c_exp.StageNotFoundError()
 
-            transitions_result = await self.repo.get_transitions(team_id=team_id,
-                                                                 normalized=normalized
-                                                                 )
+            transitions_result = await self.repo.get_transitions(
+                team_id=team_id, normalized=normalized
+            )
             await redis.invalidate_team_transitions(
                 team_id=team_id
             )
 
-            return transitions_result.scalars().all()
+            stages_result = await self.repo.get(team_id)
+            stages = [
+                StageSchemaRead.from_orm_stage(stage)
+                for stage in stages_result.scalars().all()
+            ]
+            saved_transitions = [
+                TransitionItem(from_=item.from_stage_id, to=item.to_stage_id)
+                for item in transitions_result.scalars().all()
+            ]
+            return ConfigRead(
+                team_id=team_id, stages=stages, transitions=saved_transitions
+            )

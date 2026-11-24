@@ -7,7 +7,7 @@ from src.logger.logger import logger
 from src.models.model_meeting import Meeting
 from src.scheme.schemas_meeting import MeetingCreateSchema, MeetingUpdateSchema
 from src.scheme.schemas_team import TeamRole
-from src.utils.utils import make_date_range
+from src.utils.utils import make_date_range, normalize_date_range
 
 
 class MeetingService:
@@ -182,7 +182,8 @@ class MeetingService:
         if meeting_id is not None:
             return await self.get_meeting(team_id=team_id, meeting_id=meeting_id)
 
-        if start_date is not None and end_date is not None:
+        if start_date is not None or end_date is not None:
+            start_date, end_date = await normalize_date_range(start_date, end_date)
             start_date, end_date = await make_date_range(start_date, end_date)
 
         if only_my_meetings and participant_user_id is not None:
@@ -199,7 +200,7 @@ class MeetingService:
 
         result = await self.repo.get(
             team_id=team_id,
-            executor_user_id=participant_user_id,
+            participant_user_id=participant_user_id,
             start_dt=start_date, end_dt=end_date)
 
         return result
@@ -243,8 +244,7 @@ class MeetingService:
             description=data.description,
         )
 
-        await self.repo.create(meeting=meeting, participants_set=participants_set)
-        return meeting
+        return await self.repo.create(meeting=meeting, participants_set=participants_set)
 
     async def update_meeting(
         self,
@@ -263,7 +263,7 @@ class MeetingService:
             - time conflict validation
         """
 
-        user_id = self.ctx.current_user
+        user_id = self.ctx.current_user.id
         team_id = self.ctx.scope.team_id
         meeting_id = self.ctx.scope.meeting_id
 
@@ -272,10 +272,10 @@ class MeetingService:
         logger.debug(
             f"Updating meeting: meeting_id={meeting_id}, user_id={user_id}"
         )
-        if not data or data is None:
+        if not data or not data.model_dump(exclude_unset=True):
             raise c_exp.EmptyDataError()
 
-        meeting = await self.repo.get_by_id(meeting_id=meeting_id, team_id=team_id)
+        meeting = await self.get_meeting(meeting_id=meeting_id, team_id=team_id)
 
         new_start = data.start_time or meeting.start_time
         new_end = data.end_time or meeting.end_time
@@ -325,11 +325,11 @@ class MeetingService:
             meeting.start_time = new_start
             meeting.end_time = new_end
 
-        await self.repo.update(meeting=meeting, to_add=to_add)
+        updated_meeting = await self.repo.update(meeting=meeting, to_add=to_add)
 
         logger.info(f"Meeting updated: meeting_id={meeting.id}")
 
-        return meeting
+        return updated_meeting
 
     async def delete_meeting_participant(self):
         """
@@ -387,7 +387,7 @@ class MeetingService:
             dict: Confirmation message and deleted meeting info.
         """
 
-        user_id = self.ctx.current_user
+        user_id = self.ctx.current_user.id
         team_id = self.ctx.scope.team_id
         meeting_id = self.ctx.scope.meeting_id
 

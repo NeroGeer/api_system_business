@@ -35,15 +35,17 @@ class ContextService:
             bool: True if user has matching role, otherwise False.
         """
 
+        required_roles = set(roles)
         logger.debug(
-            f"Checking team role: user_id={user_id}, team_id={team_id}, required_roles={[r.name for r in roles]}"
+            f"Checking team role: user_id={user_id}, team_id={team_id}, "
+            f"required_roles={[r.name for r in required_roles]}"
         )
         role = await self.repo.get_team_role(user_id=user_id, team_id=team_id)
         if role is None:
             logger.warning(f"No team role found: user_id={user_id}, team_id={team_id}")
             raise c_exp.TeamRoleNotFoundError()
 
-        return TeamRole(role) in roles
+        return TeamRole(role) in required_roles
 
     async def check_executor(self, task_id: int, team_id: int, user_id: int) -> bool:
         return bool(await self.repo.check_executor(user_id=user_id, team_id=team_id, task_id=task_id))

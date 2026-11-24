@@ -35,7 +35,7 @@ async def test_user_login_fail(ac: AsyncClient):
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -127,5 +127,42 @@ async def test_user_join_team_invalid_code(ac: AsyncClient, admin_auth):
         json={"invite_code": "invalid"},
     )
 
-    assert response.status_code in (400, 404)
+    assert response.status_code in (400, 404), response.text
 
+
+
+@pytest.mark.asyncio
+async def test_refresh_token_rotates_cookie(ac: AsyncClient, admin_auth):
+    ac.cookies.update(admin_auth["cookies"])
+    old_refresh = ac.cookies.get("refresh_token")
+
+    response = await ac.post("/api/jwt/refresh")
+    assert response.status_code == 200, response.text
+    assert "access_token" in response.json()
+    new_refresh = response.cookies.get("refresh_token")
+    assert new_refresh and new_refresh != old_refresh
+
+    replay = await ac.post("/api/jwt/refresh", cookies={"refresh_token": old_refresh})
+    assert replay.status_code == 401, replay.text
+
+
+@pytest.mark.asyncio
+async def test_refresh_token_requires_cookie(ac: AsyncClient):
+    response = await ac.post("/api/jwt/refresh")
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_inactive_user_cannot_login(ac: AsyncClient, test_user, test_db_session):
+    from src.models.model_user import User
+
+    user = await test_db_session.get(User, test_user["id"])
+    user.is_active = False
+    await test_db_session.commit()
+
+    response = await ac.post(
+        "/api/users/login",
+        data={"username": test_user["email"], "password": test_user["password"]},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 401, response.text

@@ -98,4 +98,5 @@ async def logout(request: Request, response: Response, session: SessionDep):
         await serv_token.delete_refresh_token(token=refresh_token)
 
     cookie.delete_refresh_cookie(response)
+    cookie.delete_access_cookie(response)
     return {"message": "Logged out"}

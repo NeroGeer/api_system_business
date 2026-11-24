@@ -36,7 +36,7 @@ def build_scope(
     return Scope(
         team_id=team_id,
         task_id=task_id,
-        stage_id= stage_id,
+        stage_id=stage_id,
         user_id=user_id,
         comment_id=comment_id,
         meeting_id=meeting_id,

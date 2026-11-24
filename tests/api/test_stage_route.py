@@ -1,0 +1,74 @@
+from httpx import AsyncClient
+
+
+async def test_stage_crud_and_config_contract(admin_client: AsyncClient, team):
+    base = f"/api/teams/{team['id']}/stage"
+
+    response = await admin_client.get(base)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["team_id"] == team["id"]
+    assert [item["type"] for item in payload["stages"]] == ["OPEN", "END"]
+
+    created = await admin_client.post(
+        f"{base}/create-stage", json={"name": "In progress"}
+    )
+    assert created.status_code == 201, created.text
+    middle = created.json()
+    assert middle["type"] == "MIDDLE"
+    assert middle["position"] == 1
+
+    by_id = await admin_client.get(f"{base}/{middle['id']}")
+    assert by_id.status_code == 200, by_id.text
+    assert by_id.json()["id"] == middle["id"]
+
+    config = await admin_client.get(f"{base}/config")
+    assert config.status_code == 200, config.text
+    assert config.json()["team_id"] == team["id"]
+    assert len(config.json()["stages"]) == 3
+
+    transitions = [
+        {"from_stage_id": payload["stages"][0]["id"], "to_stage_id": middle["id"]},
+        {"from_stage_id": middle["id"], "to_stage_id": payload["stages"][1]["id"]},
+    ]
+    replaced = await admin_client.put(
+        f"{base}/transitions", json={"transitions": transitions}
+    )
+    assert replaced.status_code == 200, replaced.text
+    assert replaced.json()["transitions"] == transitions
+
+    listed = await admin_client.get(f"{base}/transitions")
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == transitions
+
+    renamed = await admin_client.patch(
+        f"{base}/update-stage/{middle['id']}", json={"name": "Doing"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "Doing"
+
+    deleted = await admin_client.delete(f"{base}/delete-stage/{middle['id']}")
+    assert deleted.status_code == 200, deleted.text
+
+    final_config = await admin_client.get(f"{base}/config")
+    assert final_config.status_code == 200, final_config.text
+    assert len(final_config.json()["stages"]) == 2
+    assert final_config.json()["transitions"] == []
+
+
+async def test_stage_rejects_position_after_end(admin_client: AsyncClient, team):
+    base = f"/api/teams/{team['id']}/stage"
+    response = await admin_client.post(
+        f"{base}/create-stage", json={"name": "Invalid", "position": 99}
+    )
+    assert response.status_code == 409, response.text
+
+
+async def test_transition_rejects_self_transition(admin_client: AsyncClient, team):
+    base = f"/api/teams/{team['id']}/stage"
+    stages = (await admin_client.get(base)).json()["stages"]
+    response = await admin_client.put(
+        f"{base}/transitions",
+        json={"transitions": [{"from_stage_id": stages[0]["id"], "to_stage_id": stages[0]["id"]}]},
+    )
+    assert response.status_code == 400, response.text

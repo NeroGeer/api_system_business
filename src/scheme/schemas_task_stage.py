@@ -10,10 +10,10 @@ class StageType(str, Enum):
 
 
 class StageSchemaRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     id: int
-    type: StageType
+    type: StageType = Field(validation_alias="stage_type")
     name: str
     position: int
 
@@ -61,8 +61,8 @@ class TransitionItem(BaseModel):
     # "from" is a reserved Python keyword; API JSON still uses the key "from".
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    from_: int = Field(alias="from", gt=0)
-    to: int = Field(gt=0)
+    from_stage_id: int
+    to_stage_id: int
 
 
 class TransitionReplaceRequest(BaseModel):

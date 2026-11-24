@@ -4,6 +4,7 @@ from typing import List
 from sqlalchemy import (DateTime, ForeignKey, String, Enum as SAEnum,
                         func, Index, text, UniqueConstraint,
                         CheckConstraint, ForeignKeyConstraint, )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.models.model_base import Base
@@ -60,7 +61,17 @@ class Task(Base):
     )
 
     executor: Mapped["User | None"] = relationship(
-        "User"
+        "User",
+        back_populates="tasks",
+        foreign_keys=[executor_user_id],
+        lazy="joined",
+    )
+    stage: Mapped["TeamTaskStage"] = relationship(
+        "TeamTaskStage",
+        primaryjoin="and_(Task.team_id == TeamTaskStage.team_id, Task.stage_id == TeamTaskStage.id)",
+        foreign_keys="[Task.team_id, Task.stage_id]",
+        viewonly=True,
+        lazy="joined",
     )
 
     last_executor_user_id: Mapped[int | None] = mapped_column(nullable=True)
@@ -298,3 +309,15 @@ class TaskComment(Base):
 
     def __repr__(self):
         return f"TaskComment({self.id}) text={self.text[:30]}"
+
+
+class TaskStageEvent(Base):
+    """Durable snapshot; stage renames cannot rewrite historical events."""
+
+    __tablename__ = "task_stage_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(
+        ForeignKey("tasks.id", ondelete="CASCADE"), index=True
+    )
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)

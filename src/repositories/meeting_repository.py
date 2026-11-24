@@ -87,7 +87,7 @@ class MeetingRepository:
         )
         if start_dt is not None and end_dt is not None:
             stmt = stmt.where(
-                and_(Meeting.start_time <= end_dt, Meeting.end_time >= start_dt)
+                and_(Meeting.start_time < end_dt, Meeting.end_time > start_dt)
             )
 
         if participant_user_id is not None:
@@ -107,7 +107,7 @@ class MeetingRepository:
             self.session.add(MeetingParticipant(meeting_id=meeting.id, user_id=user_id))
 
         await self.session.commit()
-        await self.session.refresh(meeting)
+        return await self.get_by_id(team_id=meeting.team_id, meeting_id=meeting.id)
 
     async def update(self, meeting: Meeting, to_add: set[int]):
 
@@ -119,7 +119,7 @@ class MeetingRepository:
                 )
 
         await self.session.commit()
-        await self.session.refresh(meeting)
+        return await self.get_by_id(team_id=meeting.team_id, meeting_id=meeting.id)
 
     async def delete_participant(self, meeting_id: int, to_remove: set):
         await self.session.execute(

@@ -1,14 +1,16 @@
 from fastapi import Response
 
+from src.database.config import settings
+
 
 def set_refresh_cookie(response: Response, refresh_token: str) -> None:
     response.set_cookie(
         key="refresh_token",
         value=refresh_token,
         httponly=True,
-        secure=False,
+        secure=settings.app.cookie_secure,
         samesite="lax",
-        max_age=60 * 60 * 24 * 7,  # 7 дней
+        max_age=60 * 60 * 24 * settings.jwt.refresh_expire_days,
     )
 
 
@@ -21,9 +23,9 @@ def set_access_cookie(response: Response, access_token: str) -> None:
         key="access_token",
         value=access_token,
         httponly=True,
-        secure=False,
+        secure=settings.app.cookie_secure,
         samesite="lax",
-        max_age=60 * 15,  # 15 минут
+        max_age=60 * settings.jwt.access_expire_min,
     )
 
 

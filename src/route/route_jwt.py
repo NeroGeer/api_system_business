@@ -23,6 +23,7 @@ async def refresh_token(request: Request, response: Response, session: SessionDe
     result = await serv_token.update_refresh_token(refresh_token=token)
 
     cookie.set_refresh_cookie(response, result["refresh_token"])
+    cookie.set_access_cookie(response, result["access_token"])
 
     return {
         "access_token": result["access_token"],

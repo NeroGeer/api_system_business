@@ -1,19 +1,27 @@
 import json
 from enum import Enum
-from typing import Annotated, Type, Callable, Awaitable, Any
+from typing import Annotated, Type, Callable, Awaitable, Any, TypeVar
 from datetime import datetime, UTC, date
 
 from fastapi import Depends
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.database.config import settings
 from src.logger.logger import logger
 
+T = TypeVar("T")
+
 DATABASE_URL: str = str(settings.db.url)
 
-engine = create_async_engine(DATABASE_URL, echo=True)
-logger.info(f"Async database engine created for {DATABASE_URL}")
+engine = create_async_engine(
+    DATABASE_URL,
+    echo=settings.db.echo,
+    pool_size=settings.db.pool_size,
+    max_overflow=settings.db.max_overflow,
+)
+logger.info("Async database engine initialized")
 
 async_session = async_sessionmaker(engine, expire_on_commit=False)
 logger.debug("Async session maker initialized")
@@ -32,8 +40,12 @@ async def get_session() -> AsyncSession:
     """
     async with async_session() as session:
         logger.debug("New database session opened")
-        yield session
-        logger.debug("Database session closed")
+        try:
+            yield session
+        finally:
+            if session.in_transaction():
+                await session.rollback()
+            logger.debug("Database session closed")
 
 
 SessionDep: Type[AsyncSession] = Annotated[AsyncSession, Depends(get_session)]
@@ -93,6 +105,7 @@ class RedisKeys(str, Enum):
 
 
 class RedisStageService:
+    """Manage stage transition cache and stage-change history."""
 
     CACHE_TTL = 3600
 
@@ -100,7 +113,7 @@ class RedisStageService:
         self.redis = redis
 
     @staticmethod
-    def _json_default(value):
+    def _json_default(value: Any) -> Any:
         if isinstance(value, (datetime, date)):
             return value.isoformat()
 
@@ -112,86 +125,223 @@ class RedisStageService:
             "is not JSON serializable"
         )
 
+    @classmethod
+    def _serialize(cls, data: Any) -> str:
+        return json.dumps(
+            data,
+            ensure_ascii=False,
+            default=cls._json_default,
+        )
+
+    @staticmethod
+    def _task_history_key(task_id: int) -> str:
+        return RedisKeys.STAGE_TRANSACTION.format(
+            task_id=task_id,
+        )
+
+    @staticmethod
+    def _team_history_key(team_id: int) -> str:
+        return RedisKeys.TEAM_STAGE_TRANSITIONS.format(
+            team_id=team_id,
+        )
+
+    @staticmethod
+    def _team_transitions_key(team_id: int) -> str:
+        return RedisKeys.TEAM_STAGE_TRANSITIONS.format(
+            team_id=team_id,
+        )
+
     async def _get_or_set(
         self,
         key: str,
-        loader: Callable[[], Awaitable[Any]],
-    ) -> Any:
-        cached = await self.redis.get(key)
+        loader: Callable[[], Awaitable[T]],
+    ) -> T:
+        """Return cached data or load it from the source."""
 
-        if cached is not None:
-            return json.loads(cached)
+        try:
+            cached = await self.redis.get(key)
+
+            if cached is not None:
+                return json.loads(cached)
+
+        except (RedisError, json.JSONDecodeError):
+            logger.warning(
+                "Redis cache read failed: key=%s",
+                key,
+                exc_info=True,
+            )
 
         data = await loader()
 
-        await self.redis.set(
-            key,
-            json.dumps(
-                data,
-                ensure_ascii=False,
-                default=self._json_default,
-            ),
-            ex=self.CACHE_TTL,
-        )
+        try:
+            await self.redis.set(
+                key,
+                self._serialize(data),
+                ex=self.CACHE_TTL,
+            )
+
+        except RedisError:
+            logger.warning(
+                "Redis cache write failed: key=%s",
+                key,
+                exc_info=True,
+            )
 
         return data
 
-    async def get_task_transactions(
-        self,
-        task_id: int,
-        loader: Callable[[], Awaitable[list]],
-    ) -> list:
+    async def _invalidate(self, key: str) -> None:
+        """Remove a cached value."""
 
-        key = RedisKeys.STAGE_TRANSACTION.format(
-            task_id=task_id
-        )
+        try:
+            await self.redis.delete(key)
 
-        return await self._get_or_set(key, loader)
+        except RedisError:
+            logger.warning(
+                "Redis cache invalidation failed: key=%s",
+                key,
+                exc_info=True,
+            )
 
-    async def invalidate_task_transactions(
-        self,
-        task_id: int,
-    ) -> None:
+    @staticmethod
+    def _stage_snapshot(stage: Any) -> dict[str, Any]:
+        """Create a JSON-safe snapshot of a stage."""
 
-        key = RedisKeys.STAGE_TRANSACTION.format(
-            task_id=task_id
-        )
+        stage_type = stage.stage_type
 
-        await self.redis.delete(key)
+        if isinstance(stage_type, Enum):
+            stage_type = stage_type.value
+
+        return {
+            "id": stage.id,
+            "name": stage.name,
+            "type": stage_type,
+            "position": stage.position,
+        }
+
+    # ==========================================
+    # Allowed stage transitions
+    # ==========================================
 
     async def get_team_transitions(
         self,
         team_id: int,
-        loader: Callable[[], Awaitable[list]],
-    ) -> list:
+        loader: Callable[[], Awaitable[list[dict]]],
+    ) -> list[dict]:
+        """Return allowed stage transitions."""
 
-        key = RedisKeys.TEAM_STAGE_TRANSITIONS.format(
-            team_id=team_id
+        return await self._get_or_set(
+            key=self._team_transitions_key(team_id),
+            loader=loader,
         )
-
-        return await self._get_or_set(key, loader)
 
     async def invalidate_team_transitions(
         self,
         team_id: int,
     ) -> None:
+        """Invalidate allowed stage transitions."""
 
-        key = RedisKeys.TEAM_STAGE_TRANSITIONS.format(
-            team_id=team_id
+        await self._invalidate(
+            self._team_transitions_key(team_id)
         )
-
-        await self.redis.delete(key)
 
     async def invalidate_team_stage_cache(
         self,
         team_id: int,
     ) -> None:
+        """Invalidate the team's stage configuration cache."""
 
-        keys = [
-            RedisKeys.TEAM_STAGE_TRANSITIONS.format(
-                team_id=team_id
-            )
+        await self.invalidate_team_transitions(team_id)
+
+    # ==========================================
+    # Stage-change history
+    # ==========================================
+
+    async def _get_history(
+        self,
+        key: str,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> list[dict]:
+        """Return a page of stage-change events."""
+
+        if offset < 0 or limit < 1:
+            raise ValueError("Invalid history pagination")
+
+        records = await self.redis.lrange(
+            key,
+            offset,
+            offset + limit - 1,
+        )
+
+        return [
+            json.loads(record)
+            for record in records
         ]
 
-        if keys:
-            await self.redis.delete(*keys)
+    async def get_task_transactions(
+        self,
+        task_id: int,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> list[dict]:
+        """Return the task's stage-change history."""
+
+        return await self._get_history(
+            key=self._task_history_key(task_id),
+            offset=offset,
+            limit=limit,
+        )
+
+    async def get_team_transactions(
+        self,
+        team_id: int,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> list[dict]:
+        """Return stage-change history for the entire team."""
+
+        return await self._get_history(
+            key=self._team_history_key(team_id),
+            offset=offset,
+            limit=limit,
+        )
+
+    async def add_transaction(
+        self,
+        task_id: int,
+        team_id: int,
+        from_stage: Any,
+        to_stage: Any,
+        user_id: int,
+    ) -> dict[str, Any]:
+        """Append an event to task and team history."""
+
+        event = {
+            "task_id": task_id,
+            "team_id": team_id,
+            "from_stage_id": from_stage.id,
+            "to_stage_id": to_stage.id,
+            "from_stage": self._stage_snapshot(from_stage),
+            "to_stage": self._stage_snapshot(to_stage),
+            "user_id": user_id,
+            "changed_at": datetime.now(UTC).isoformat(),
+        }
+
+        payload = self._serialize(event)
+
+        async with self.redis.pipeline(
+            transaction=True,
+        ) as pipeline:
+            await pipeline.rpush(
+                self._task_history_key(task_id),
+                payload,
+            )
+
+            await pipeline.rpush(
+                self._team_history_key(team_id),
+                payload,
+            )
+
+            await pipeline.execute()
+
+        return event

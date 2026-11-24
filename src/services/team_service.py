@@ -103,7 +103,9 @@ class TeamService:
         """
         team_id = self.ctx.scope.team_id
 
-        await self.ctx.require_admin_or_team_role_or_executor()
+        permission = await self.ctx.require_admin_or_team_role_or_executor()
+        if not permission.is_admin and data.role != TeamRole.employee:
+            raise c_exp.PermissionDeniedError()
 
         logger.debug(
             f"Adding member: team_id={team_id}, user_id={data.user_id}"
@@ -115,9 +117,11 @@ class TeamService:
             logger.warning(
                 f"User already in team: user_id={data.user_id}, team_id={team_id}"
             )
-            return c_exp.TeamMemberAlreadyExistsError()
+            raise c_exp.TeamMemberAlreadyExistsError()
 
-        member = TeamMember(user_id=data.user_id, team_id=team_id, role=TeamRole.employee)
+        member = TeamMember(
+            user_id=data.user_id, team_id=team_id, role=data.role
+        )
 
         return await self.repo.add_member(member=member)
 
@@ -139,6 +143,7 @@ class TeamService:
             f"Updating team member role: team_id={team_id}, user_id={user_id}, new_role={data.role}"
         )
 
+        self.ctx.require_admin()
         member = await self.repo.get_member(team_id=team_id, user_id=user_id)
 
         if member is None:
@@ -148,7 +153,7 @@ class TeamService:
             raise c_exp.TeamMemberNotFoundError()
 
         member.role = data.role
-        self.repo.update_role(member)
+        await self.repo.update_role(member)
         return member
 
     async def delete_team_member(self):

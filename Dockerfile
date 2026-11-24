@@ -1,4 +1,4 @@
-FROM python:3.14.3
+FROM python:3.14
 WORKDIR /home
 COPY requirements.txt .
 RUN pip install --upgrade pip

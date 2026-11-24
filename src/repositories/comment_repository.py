@@ -8,8 +8,13 @@ class CommentRepository:
     def __init__(self, session: SessionDep):
         self.session = session
 
-    async def validate_task_id(self, task_id: int):
-        return await self.session.get(Task, task_id)
+    async def validate_task_id(self, task_id: int, team_id: int | None = None):
+        stmt = select(Task).where(
+            Task.id == task_id, Task.deleted_at.is_(None)
+        )
+        if team_id is not None:
+            stmt = stmt.where(Task.team_id == team_id)
+        return await self.session.scalar(stmt)
 
     async def get(
         self, team_id: int, task_id: int, comment_id: int
@@ -22,6 +27,7 @@ class CommentRepository:
                 TaskComment.id == comment_id,
                 TaskComment.task_id == task_id,
                 Task.team_id == team_id,
+                Task.deleted_at.is_(None),
             )
         )
 

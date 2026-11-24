@@ -50,10 +50,9 @@ async def lifespan(app: FastAPI):
         None: Allows FastAPI to run while the lifespan context is active.
     """
     if settings.app.debug_mode_drop_base:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
-            await conn.run_sync(Base.metadata.create_all)
-            await insert_rbac_data(conn)
+        raise RuntimeError(
+            "Automatic database reset is disabled"
+        )
 
     try:
         await redis_client.ping()
@@ -68,7 +67,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan,
               title="API System Business",
-              version="1.2.0",
+              version="1.2.3",
               contact={
                   "name": "NeroGeer",
                   "url": "https://github.com/NeroGeer",

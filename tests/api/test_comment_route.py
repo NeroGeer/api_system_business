@@ -16,13 +16,17 @@ async def test_create_comment(admin_client: AsyncClient, task_in_team):
 
 
 @pytest.mark.asyncio
-async def test_get_comments(admin_client: AsyncClient, team_with_member, task_in_team):
-    response = await admin_client.get(
-        f"/api/teams/{team_with_member['id']}/tasks/{task_in_team['task_id']}/comments"
-    )
+async def test_get_comments_uses_cache_consistently(admin_client: AsyncClient, task_in_team):
+    base = f"/api/teams/{task_in_team['team_id']}/tasks/{task_in_team['task_id']}/comments"
+    created = await admin_client.post(base, json={"text": "Cached comment"})
+    assert created.status_code == 201, created.text
 
-    assert response.status_code == 200
-    assert isinstance(response.json(), list)
+    first = await admin_client.get(base)
+    second = await admin_client.get(base)
+
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
+    assert first.json()[0]["text"] == "Cached comment"
 
 
 @pytest.mark.asyncio

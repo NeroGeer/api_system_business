@@ -26,7 +26,7 @@ class UserService:
 
     async def login(self, form):
         user = await self.repo.get_by_email(form.username)
-        if not user or not hsp.verify_password(
+        if not user or not user.is_active or not hsp.verify_password(
                 form.password, user.hashed_password
         ):
             raise c_exp.InvalidCredentialsError()
@@ -47,6 +47,10 @@ class UserService:
         role = await self.repo.get_default_role(
             settings.app.default_role_id
         )
+        if role is None:
+            raise c_exp.ConfigurationError(
+                "Default user role is missing; initialize RBAC reference data first"
+            )
 
         user = User(
             **data.model_dump(exclude={"password", "roles"}),
@@ -62,10 +66,13 @@ class UserService:
         logger.info(f"Update User_id: {user.id}")
         update_data = data.model_dump(exclude_unset=True)
 
-        if not update_data:
+        if not update_data or any(value is None for value in update_data.values()):
             raise c_exp.EmptyDataError()
 
         if "email" in update_data:
+            existing = await self.repo.get_by_email(update_data["email"])
+            if existing is not None and existing.id != user.id:
+                raise c_exp.UserAlreadyExistsError()
             user.email = update_data["email"]
 
         if "password" in update_data:

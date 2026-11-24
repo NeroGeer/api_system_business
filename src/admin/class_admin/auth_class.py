@@ -77,7 +77,9 @@ class AdminAuth(AuthenticationBackend):
         async with async_session() as session:
             user = await get_user_by_id(session=session, user_id=user_id)
 
-        if not user or not has_permission(user, "admin.panel.access"):
+        if not user or not user.is_active or not has_permission(
+            user, "admin.panel.access"
+        ):
             logger.warning(f"[ADMIN AUTH] user not found id={user_id} "
                            f"no permission user_id={user_id}")
             return False

@@ -9,6 +9,11 @@ class AppError(Exception):
         super().__init__(self.detail)
 
 
+class InternalRedisKeyServerError(AppError):
+    status_code = 500
+    detail = "Redis read failed for key"
+
+
 class FilterContextError(AppError):
     status_code = 422
     detail = "task_id is required when check_executor=True"
@@ -17,6 +22,7 @@ class FilterContextError(AppError):
 class UserAlreadyExistsError(AppError):
     status_code = 409
     detail = "Email already registered"
+
 
 class InvalidStageOperationError(AppError):
     status_code = 409
@@ -133,6 +139,36 @@ class ExecutorDataError(AppError):
     detail = "Cannot unassign executor: the task has no assigned executor."
 
 
+class InvalidRedisKeyError(AppError):
+    status_code = 400
+    detail = "Redis invalidation failed for key"
+
+
+class InvalidReedRedisKeyError(AppError):
+    status_code = 400
+    detail = "Redis transaction read failed for task"
+
+
+class InvalidReedRedisCacheError(AppError):
+    status_code = 400
+    detail = "Redis comment cache read failed for task"
+
+
+class InvalidationReedRedisCacheError(AppError):
+    status_code = 400
+    detail = "Redis comment cache invalidation failed for task "
+
+
+class InvalidationWriteRedisCacheError(AppError):
+    status_code = 400
+    detail = "Redis comment cache write failed for task"
+
+
+class InvalidWriteRedisKeyError(AppError):
+    status_code = 400
+    detail = "Redis transaction write failed for task"
+
+
 class InvalidWorkflowStructureError(AppError):
     status_code = 400
     detail = "Invalid workflow structure"
@@ -156,6 +192,11 @@ class MeetingConflictError(AppError):
 class SelfRemovalError(AppError):
     status_code = 400
     detail = "You cannot remove yourself"
+
+
+class ConfigurationError(AppError):
+    status_code = 400
+    detail = "Default user role is missing"
 
 
 class TeamCreateError(AppError):

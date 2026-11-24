@@ -35,3 +35,18 @@ async def test_make_date_range_end_is_exclusive():
 
     # должно быть начало следующего дня
     assert end_dt == datetime(2026, 1, 2, 0, 0, tzinfo=UTC)
+
+@pytest.mark.asyncio
+async def test_normalize_date_range_with_only_start_date():
+    from src.utils.utils import normalize_date_range
+
+    value = date(2026, 4, 12)
+    assert await normalize_date_range(value, None) == (value, value)
+
+
+@pytest.mark.asyncio
+async def test_normalize_date_range_with_only_end_date():
+    from src.utils.utils import normalize_date_range
+
+    value = date(2026, 4, 12)
+    assert await normalize_date_range(None, value) == (value, value)

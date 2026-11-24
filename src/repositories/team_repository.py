@@ -47,7 +47,7 @@ class TeamRepository:
                         )
                     )
                 )
-        ).scalar_one_or_none():
+        ).scalars().first():
             return None
 
         self.session.add(team)
@@ -77,9 +77,11 @@ class TeamRepository:
     async def add_member(self, member: TeamMember):
         self.session.add(member)
         await self.session.commit()
-        await self.session.refresh(member)
-
-        return member
+        return await self.session.scalar(
+            select(TeamMember)
+            .options(selectinload(TeamMember.user))
+            .where(TeamMember.id == member.id)
+        )
 
     async def update_role(self, member: TeamMember):
         await self.session.commit()

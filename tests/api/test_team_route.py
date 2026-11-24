@@ -66,3 +66,19 @@ async def test_remove_member(admin_client: AsyncClient, team, test_user):
     )
 
     assert response.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_team_manager_cannot_assign_manager_role(
+    user_client: AsyncClient, team_with_member, ac: AsyncClient
+):
+    second = await ac.post(
+        "/api/users/register",
+        json={"email": "second-member@test.com", "password": "User!@#12345"},
+    )
+    assert second.status_code == 201, second.text
+    response = await user_client.post(
+        f"/api/teams/{team_with_member['id']}/members",
+        json={"user_id": second.json()["id"], "role": "manager"},
+    )
+    assert response.status_code == 403, response.text

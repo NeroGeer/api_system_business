@@ -32,6 +32,7 @@ class ContextRepository:
                     Task.id == task_id,
                     Task.team_id == team_id,
                     Task.executor_user_id == user_id,
+                    Task.deleted_at.is_(None),
                 )
             )
         )

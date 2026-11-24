@@ -34,7 +34,8 @@ async def get_current_user(session: SessionDep, token: str = Depends(oauth2_sche
     logger.debug("Attempting to decode access token")
     try:
         payload = jwt.decode(
-            token, settings.jwt.secret_key, algorithms=[settings.jwt.algorithm]
+            token, settings.jwt.secret_key, algorithms=[settings.jwt.algorithm],
+            options={"require_exp": True, "require_sub": True},
         )
 
         logger.debug("Token successfully decoded")
@@ -48,7 +49,10 @@ async def get_current_user(session: SessionDep, token: str = Depends(oauth2_sche
             logger.warning("Token missing subject (sub)")
             raise c_exp.InvalidSubTokenError("Invalid token, no have sub")
 
-        user_id = int(user_id)
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError) as e:
+            raise c_exp.InvalidSubTokenError("Token subject must be an integer") from e
         logger.debug(f"Token belongs to user_id={user_id}")
 
     except JWTError as e:
@@ -60,6 +64,9 @@ async def get_current_user(session: SessionDep, token: str = Depends(oauth2_sche
     if not user:
         logger.warning(f"User not found for user_id={user_id}")
         raise c_exp.UserNotFoundError()
+    if not user.is_active:
+        logger.warning(f"Inactive user attempted access: user_id={user_id}")
+        raise c_exp.ForbiddenError("User account is inactive")
 
     logger.info(f"Authenticated user_id={user_id}")
     return user

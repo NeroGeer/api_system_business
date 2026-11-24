@@ -43,7 +43,7 @@ class StageRepository:
                 TeamTaskStage.deleted_at.is_(None)
             )
         )
-        return result
+        return result.scalar_one_or_none()
 
     async def update_positions_up(
         self, team_id: int, from_position: int
@@ -60,9 +60,8 @@ class StageRepository:
                 TeamTaskStage.position >= from_position,
             )
             .values(position=TeamTaskStage.position + 1)
-            .execution_options(synchronize_session=False)
+            .execution_options(synchronize_session="fetch")
         )
-        self.session.expire_all()
 
     async def update_positions_down(
         self, team_id: int, after_position: int
@@ -81,7 +80,7 @@ class StageRepository:
             .values(position=TeamTaskStage.position - 1)
             .execution_options(synchronize_session="fetch")
         )
-        self.session.expire_all()
+        await self.session.commit()
 
     async def create(self, stage: TeamTaskStage):
         self.session.add(stage)
@@ -111,7 +110,16 @@ class StageRepository:
 
     async def delete(self, stage: TeamTaskStage):
         stage.deleted_at = datetime.now(UTC)
-        await self.session.commit()
+        await self.session.delete(stage)
+
+    async def delete_stage_transitions(self, team_id: int, stage_id: int) -> None:
+        await self.session.execute(
+            delete(TeamStageTransition).where(
+                TeamStageTransition.team_id == team_id,
+                (TeamStageTransition.from_stage_id == stage_id)
+                | (TeamStageTransition.to_stage_id == stage_id),
+            )
+        )
 
     async def get_list_transitions(self, team_id: int):
         result = await self.session.execute(

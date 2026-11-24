@@ -56,7 +56,7 @@ class RefreshTokenService:
         """
 
         logger.info("Starting refresh token rotation")
-        token_in_db = await self.repo.get(token=refresh_token)
+        token_in_db = await self.repo.get(token=refresh_token, for_update=True)
 
         if not token_in_db:
             logger.warning("Refresh token rotation failed: invalid token")
@@ -66,9 +66,8 @@ class RefreshTokenService:
             logger.warning(f"Refresh token expired: user_id={token_in_db.user_id}")
             raise c_exp.ExpiredRefreshTokenError()
 
-        await self.repo.delete(token=token_in_db)
-
-        logger.debug(f"Old refresh token deleted: user_id={token_in_db.user_id}")
+        if not await self.repo.is_active_user(token_in_db.user_id):
+            raise c_exp.InvalidRefreshTokenError()
 
         new_refresh = str(uuid.uuid4())
         new_token_obj = RefreshToken(
@@ -77,8 +76,8 @@ class RefreshTokenService:
             expires_at=datetime.now(UTC) + timedelta(days=settings.jwt.refresh_expire_days),
         )
 
-        await self.repo.create(new_token_obj)
         access_token = await jwt_token.create_token({"sub": str(token_in_db.user_id)})
+        await self.repo.rotate(token_in_db, new_token_obj)
 
         logger.info(f"Token rotation success: user_id={token_in_db.user_id}")
 

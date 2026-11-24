@@ -7,11 +7,12 @@ from src.logger.logger import logger
 from src.models.model_tasks import Task, TeamTaskStage
 from src.scheme.schemas_task import (
     TaskCreateSchema,
+    TaskSchema,
     UpdateTaskSchema,
     UpdateTaskExecutorSchema,
     UpdateTaskStageSchema,
 )
-from src.scheme.schemas_task_stage import StageType
+from src.scheme.schemas_task_stage import StageSchemaRead, StageType
 from src.scheme.schemas_team import TeamRole
 from src.utils.utils import make_date_range, normalize_date_range
 
@@ -166,7 +167,8 @@ class TaskService:
 
             return task
 
-        if start_date is not None and end_date is not None:
+        if start_date is not None or end_date is not None:
+            start_date, end_date = await normalize_date_range(start_date, end_date)
             start_date, end_date = await make_date_range(start_date, end_date)
 
         if only_my_tasks and executor_user_id is not None:
@@ -187,6 +189,21 @@ class TaskService:
             start_dt=start_date, end_dt=end_date)
 
         return tasks
+
+    async def get_task_stage_transactions(self) -> list[dict]:
+        """Return the task's recent stage-change history from Redis."""
+        team_id = self.ctx.scope.team_id
+        task_id = self.ctx.scope.task_id
+        await self.ctx.require_admin_or_team_role_or_executor(
+            team_role={TeamRole.manager, TeamRole.employee},
+            check_executor=True,
+        )
+        await self.task_stmt(task_id=task_id, team_id=team_id)
+        redis = RedisStageService(redis=self.ctx.redis)
+
+        return await redis.get_task_transactions(
+            task_id=task_id,
+        )
 
     async def get_avg_grade_task_make_date_range(self):
 
@@ -238,6 +255,7 @@ class TaskService:
         logger.info(f"Creating task: user_id={user_id}, team_id={team_id}")
 
         await self.ctx.require_admin_or_team_role_or_executor()
+        await self.repo.lock_team(team_id)
 
         if data.executor_user_id is not None:
             await self.validate_user_in_team(
@@ -280,16 +298,18 @@ class TaskService:
 
         """
 
-        current_user = self.ctx.current_user.id
+        current_user_id = self.ctx.current_user.id
         team_id = self.ctx.scope.team_id
         task_id = self.ctx.scope.task_id
 
-        if not data or data is None:
+        changes = data.model_dump(exclude_unset=True)
+        if not changes or any(value is None for value in changes.values()):
             raise c_exp.EmptyDataError()
 
-        logger.debug(f"Updating task: task_id={task_id}, user_id={current_user.id}")
+        logger.debug(f"Updating task: task_id={task_id}, user_id={current_user_id}")
 
         await self.ctx.require_admin_or_team_role_or_executor()
+        await self.repo.lock_team(team_id)
 
         task = await self.task_stmt(task_id=task_id, team_id=team_id)
 
@@ -341,6 +361,7 @@ class TaskService:
             f"user_id={user_id}, target_stage={data.stage_id}"
         )
 
+        await self.repo.lock_team(team_id)
         result = await self.ctx.require_admin_or_team_role_or_executor(check_executor=True)
         task = await self.task_stmt(task_id=task_id, team_id=team_id)
 
@@ -433,16 +454,17 @@ class TaskService:
             f"from={old_stage.id}, to={new_stage.id}"
         )
 
-        await redis.delete_transactions(task_id=task.id)
+        updated_task = await self.repo.update(task=task)
 
         await redis.add_transaction(
             task_id=task.id,
-            from_stage_id=old_stage,
-            to_stage_id=new_stage,
-            user_id=self.ctx.current_user.id,
+            team_id=team_id,
+            from_stage=old_stage,
+            to_stage=new_stage,
+            user_id=user_id,
         )
 
-        return await self.repo.update(task=task)
+        return updated_task
 
     async def update_task_executor(
             self,
@@ -462,7 +484,12 @@ class TaskService:
 
         logger.debug(f"Updating task Executor: task_id={task_id}, user_id={user_id}")
 
-        is_privileged = await self.ctx.require_admin_or_team_role_or_executor(check_executor=True)
+        await self.repo.lock_team(team_id)
+        permission = await self.ctx.require_admin_or_team_role_or_executor(
+            team_role={TeamRole.manager, TeamRole.employee},
+            check_executor=True
+        )
+        is_privileged = permission.is_admin or permission.is_team_role
         task = await self.task_stmt(task_id=task_id, team_id=team_id)
 
         current_stage = await self._get_stage(
@@ -537,6 +564,7 @@ class TaskService:
         )
 
         await self.ctx.require_admin_or_team_role_or_executor()
+        await self.repo.lock_team(team_id)
 
         task = await self.task_stmt(task_id=task_id, team_id=team_id)
 

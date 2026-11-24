@@ -95,6 +95,7 @@ class AppConfig(BaseModel):
     debug_mode_drop_base: bool
     base_user_role_name: str
     default_role_id: int
+    cookie_secure: bool = False
 
     log_level: str = "INFO"
 

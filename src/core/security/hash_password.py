@@ -36,6 +36,6 @@ def verify_password(password: str, hashed: str) -> bool:
         result = bcrypt.checkpw(password.encode(), hashed.encode())
         logger.debug(f"Password verification result: {result}")
         return result
-    except Exception as e:
+    except (ValueError, TypeError) as e:
         logger.warning(f"Password verification error: {e}")
         raise InvalidCredentialsError()
