@@ -58,18 +58,35 @@ class UpdateStageRename(BaseModel):
 
 
 class TransitionItem(BaseModel):
-    # "from" is a reserved Python keyword; API JSON still uses the key "from".
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
 
-    from_stage_id: int
-    to_stage_id: int
+    from_stage_id: int = Field(gt=0)
+    to_stage_id: int = Field(gt=0)
+    requires_privilege: bool = Field(strict=True)
 
 
 class TransitionReplaceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    transitions: list[TransitionItem] = Field(default_factory=list)
+    transitions: list[TransitionItem]
+
+    @field_validator("transitions")
+    @classmethod
+    def validate_edges(cls, items: list[TransitionItem]) -> list[TransitionItem]:
+        seen: set[tuple[int, int]] = set()
+        for item in items:
+            pair = (item.from_stage_id, item.to_stage_id)
+            if pair[0] == pair[1] or pair in seen:
+                raise ValueError("Self transitions and duplicate edges are forbidden")
+            seen.add(pair)
+        return items
 
 
-class ConfigRead(StageSchema):
+class TransitionsConfigRead(BaseModel):
+    team_id: int
+    transitions: list[TransitionItem]
+
+
+class BoardRead(StageSchema):
+    is_privileged: bool
     transitions: list[TransitionItem]

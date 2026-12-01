@@ -127,7 +127,7 @@ async def test_user_join_team_invalid_code(ac: AsyncClient, admin_auth):
         json={"invite_code": "invalid"},
     )
 
-    assert response.status_code in (400, 404), response.text
+    assert response.status_code == 422, response.text
 
 
 

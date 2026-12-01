@@ -7,8 +7,6 @@ from sqladmin import Admin
 from src.admin.admin import setup_admin
 from src.admin.class_admin.auth_class import AdminAuth
 from src.database.database import engine, redis_client
-from src.database.insert_perm import insert_rbac_data
-from src.models.model_base import Base
 from src.route.root_calendar import route_calendar
 from src.route.route_admin import route_admin
 from src.route.route_comment import route_comment
@@ -59,10 +57,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(e)
 
-    yield
-
-    await engine.dispose()
-    await redis_client.close()
+    try:
+        yield
+    finally:
+        await engine.dispose()
+        await redis_client.close()
 
 
 app = FastAPI(lifespan=lifespan,

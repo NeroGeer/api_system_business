@@ -171,19 +171,21 @@ class BaseContext(Generic[F]):
         await serv_fact.get_team(team_id=team_id)
 
         is_team_role = False
+        is_manager = False
         is_executor = False
 
         is_admin = has_role(user=user, roles={UserRole.admin})
 
         if not is_admin:
-            is_team_role = await serv_fact.has_team_role(
+            check_team_role = await serv_fact.has_team_role(
                 user_id=user.id,
                 team_id=team_id,
                 roles=check_roles,
             )
 
             is_executor = False
-
+            is_manager = check_team_role == TeamRole.manager
+            is_team_role = check_team_role is not None
             if check_executor:
                 if task_id is None:
                     raise c_exp.FilterContextError()
@@ -196,6 +198,7 @@ class BaseContext(Generic[F]):
         return PermissionResult(
             is_admin=is_admin,
             is_team_role=is_team_role,
+            is_manager=is_manager,
             is_executor=is_executor,
         )
 

@@ -30,6 +30,7 @@ class PermissionResult:
 
     is_admin: bool
     is_team_role: bool
+    is_manager: bool
     is_executor: bool
 
 

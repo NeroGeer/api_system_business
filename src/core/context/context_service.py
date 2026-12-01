@@ -27,7 +27,7 @@ class ContextService:
 
     async def has_team_role(
             self, user_id: int, team_id: int, roles: Iterable[TeamRole]
-    ) -> bool:
+    ):
         """
         Checks whether a user has one of the required roles in a specific team.
 
@@ -45,7 +45,9 @@ class ContextService:
             logger.warning(f"No team role found: user_id={user_id}, team_id={team_id}")
             raise c_exp.TeamRoleNotFoundError()
 
-        return TeamRole(role) in required_roles
+        team_role = TeamRole(role)
+
+        return team_role if team_role in required_roles else None
 
     async def check_executor(self, task_id: int, team_id: int, user_id: int) -> bool:
         return bool(await self.repo.check_executor(user_id=user_id, team_id=team_id, task_id=task_id))

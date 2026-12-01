@@ -71,8 +71,6 @@ async def update_member_role_in_team_by_id(
         ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
         data: UpdateTeamMemberRoleSchema,
 ):
-    ctx.require_admin()
-
     serv_fact = build_service(repository_cls=TeamRepository, service_cls=TeamService,
                               session=ctx.session, ctx=ctx)
     result = await serv_fact.update_member_role(data=data)

@@ -1,4 +1,4 @@
-from typing import Iterable, Set
+from typing import Iterable
 
 from src.logger.logger import logger
 from src.models.model_user import User
@@ -16,12 +16,12 @@ def has_role(user: User, roles: Iterable[UserRole]) -> bool:
     Returns:
         bool: True if user has at least one matching role, otherwise False.
     """
-    user_roles = {UserRole(role.name) for role in user.roles}
-    required_roles = set(roles)
+    user_roles = {role.name for role in user.roles}
+    required_roles = {role.value for role in roles}
     logger.debug(
         f"Role check for user_id={user.id}: "
-        f"user_roles={[r.name for r in user_roles]}, "
-        f"required_roles={[r.name for r in required_roles]}, "
+        f"user_roles={sorted(user_roles)}, "
+        f"required_roles={sorted(required_roles)}, "
     )
     return bool(user_roles.intersection(required_roles))
 
@@ -37,13 +37,8 @@ def has_permission(user: User, permission: str) -> bool:
     Returns:
         bool: True if permission is found, otherwise False.
     """
-    if not hasattr(user, "_permission_cache"):
-        user._permission_cache = {
-            perm.name
-            for role in user.roles
-            for perm in role.permissions
-        }
-
-    result = permission in user._permission_cache
-
-    return result
+    return any(
+        perm.name == permission
+        for role in user.roles
+        for perm in role.permissions
+    )

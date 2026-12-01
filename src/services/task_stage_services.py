@@ -5,8 +5,8 @@ from src.logger.logger import logger
 from src.scheme.schemas_team import TeamRole
 from src.models.model_tasks import TeamTaskStage
 from src.scheme.schemas_task_stage import (
-    StageCreate, StageSchemaRead, StageSchema, ConfigRead, UpdateStageRename,
-    StageType, TransitionItem,
+    StageCreate, StageSchemaRead, StageSchema, BoardRead, TransitionsConfigRead, UpdateStageRename,
+    StageType, TransitionItem, TransitionReplaceRequest,
 )
 from src.database.database import RedisStageService
 
@@ -68,13 +68,14 @@ class StageManagementService:
         team_id = self.ctx.scope.team_id
 
         result = await self.repo.get(team_id)
-        if not result:
+        stages = result.scalars().all()
+        if not stages:
             logger.warning(f"Team no found with ID: {team_id}")
             raise c_exp.TeamNotFoundError()
 
         return StageSchema(
             team_id=team_id,
-            stages=[StageSchemaRead.from_orm_stage(stage) for stage in result.scalars().all()],
+            stages=[StageSchemaRead.from_orm_stage(stage) for stage in stages],
         )
 
     async def get_stages_id_by_team_id(self):
@@ -108,9 +109,9 @@ class StageManagementService:
 
             stages_result = await self.repo.get(team_id)
             stages = stages_result.scalars().all()
-            if stages is None:
-                logger.warning(f"Stage not found")
-                raise c_exp.StageNotFoundError(f"Stage  not found")
+            if not stages:
+                logger.warning("Stage not found")
+                raise c_exp.StageNotFoundError()
 
             self.validate_structure(stages)
 
@@ -134,8 +135,9 @@ class StageManagementService:
                 position=position,
             )
 
-            logger.info(f"Task created: task_id={stage.id}")
-            return await self.repo.create(stage=stage)
+            saved = await self.repo.create(stage=stage)
+            logger.info("Stage created: stage_id=%s", saved.id)
+            return saved
 
     async def update_name_stage(
             self, data: UpdateStageRename
@@ -203,125 +205,80 @@ class StageManagementService:
 
             return {"message": "Stage deleted"}
 
-    async def get_config(self) -> ConfigRead:
-        """Return the complete workflow definition for a team."""
-        team_id = self.ctx.scope.team_id
-        await self.ctx.require_admin_or_team_role_or_executor(
-            team_role={TeamRole.manager, TeamRole.employee}
-        )
-        if not await self.repo.check_team(team_id):
-            raise c_exp.TeamNotFoundError()
-
-        stages_result = await self.repo.get(team_id)
-        stages = [
-            StageSchemaRead.from_orm_stage(stage)
-            for stage in stages_result.scalars().all()
+    async def _load_transitions(self, team_id: int) -> list[dict]:
+        result = await self.repo.get_list_transitions(team_id)
+        return [
+            TransitionItem.model_validate(item).model_dump(mode="json")
+            for item in result.scalars().all()
         ]
-        transitions_result = await self.repo.get_list_transitions(team_id)
-        transitions = [
-            TransitionItem(from_=item.from_stage_id, to=item.to_stage_id)
-            for item in transitions_result.scalars().all()
-        ]
-        return ConfigRead(team_id=team_id, stages=stages, transitions=transitions)
 
-    async def get_transitions(self):
-        team_id = self.ctx.scope.team_id
-        redis = RedisStageService(redis=self.ctx.redis)
-
-        await self.ctx.require_admin_or_team_role_or_executor(
+    async def get_transitions(self) -> TransitionsConfigRead:
+        permission = await self.ctx.require_admin_or_team_role_or_executor(
             team_role={TeamRole.manager, TeamRole.employee}
         )
 
-        result_team = await self.repo.check_team(team_id)
-        if not result_team:
-            logger.warning(f"Team no found with ID: {team_id}")
-            raise c_exp.TeamNotFoundError()
+        team_id = self.ctx.scope.team_id
+        privileged = permission.is_admin or permission.is_manager
 
-        stages_result = await self.repo.get(team_id)
-        if stages_result is None:
-            logger.warning(f"Stage not found")
-            raise c_exp.StageNotFoundError(f"Stage not found")
+        redis = RedisStageService(self.ctx.redis)
 
-        async def load_from_db():
+        async def loader() -> list[dict]:
+            return await self._load_transitions(team_id)
 
-            transitions_result = await self.repo.get_list_transitions(team_id=team_id)
+        matrix = await redis.get_team_transitions(team_id, loader)
 
-            transitions = transitions_result.scalars().all()
-
-            return [
-                {
-                    "from_stage_id": item.from_stage_id,
-                    "to_stage_id": item.to_stage_id,
-                }
-                for item in transitions]
-
-        return await redis.get_team_transitions(
+        return TransitionsConfigRead(
             team_id=team_id,
-            loader=load_from_db,
+            transitions=[
+                item for item in matrix
+                if privileged or not item["requires_privilege"]
+            ],
+        )
+
+    async def get_board_config(self) -> BoardRead:
+        permission = await self.ctx.require_admin_or_team_role_or_executor(
+            team_role={TeamRole.manager, TeamRole.employee}
+        )
+        team_id = self.ctx.scope.team_id
+        privileged = permission.is_admin or permission.is_manager
+
+        stages = (await self.repo.get(team_id)).scalars().all()
+        redis = RedisStageService(self.ctx.redis)
+
+        async def loader() -> list[dict]:
+            return await self._load_transitions(team_id)
+
+        matrix = await redis.get_team_transitions(team_id, loader)
+        return BoardRead(
+            team_id=team_id,
+            is_privileged=privileged,
+            stages=[StageSchemaRead.model_validate(stage) for stage in stages],
+            transitions=[
+                item for item in matrix
+                if privileged or not item["requires_privilege"]
+            ],
         )
 
     async def replace_transitions(
         self, transitions: Iterable[TransitionItem]
-    ):
-
+    ) -> TransitionsConfigRead:
         team_id = self.ctx.scope.team_id
-        redis = RedisStageService(redis=self.ctx.redis)
-
-        permission_check = await self.ctx.require_admin_or_team_role_or_executor()
-        is_privileged = permission_check.is_admin or permission_check.is_team_role
-
-        if is_privileged:
-
-            result_team = await self.repo.check_team(team_id)
-            if not result_team:
-                logger.warning(f"Team no found with ID: {team_id}")
-                raise c_exp.TeamNotFoundError()
-
-            normalized: list[tuple[int, int]] = []
-            seen: set[tuple[int, int]] = set()
-            for item in transitions:
-                pair = (item.from_, item.to)
-                if pair[0] == pair[1]:
-                    raise c_exp.InvalidTransitionConfigurationError()
-
-                if pair in seen:
-                    raise c_exp.InvalidTransitionConfigurationError(
-                        f"Duplicate transition: {pair[0]} -> {pair[1]}"
-                    )
-                seen.add(pair)
-                normalized.append(pair)
-
-            stage_result = await self.repo.get(team_id=team_id)
-            valid_stage_ids = {
-                stage.id
-                for stage in stage_result.scalars().all()
-            }
-
-            invalid = sorted({
-                stage_id
-                for pair in normalized
-                for stage_id in pair
-                if stage_id not in valid_stage_ids
-            })
-            if invalid:
+        await self.ctx.require_admin_or_team_role_or_executor()
+        if not await self.repo.check_team(team_id):
+            raise c_exp.TeamNotFoundError()
+        items = TransitionReplaceRequest(transitions=list(transitions)).transitions
+        stages = (await self.repo.get(team_id)).scalars().all()
+        valid_ids = {stage.id for stage in stages}
+        normalized = []
+        for item in items:
+            if not {item.from_stage_id, item.to_stage_id} <= valid_ids:
                 raise c_exp.StageNotFoundError()
-
-            transitions_result = await self.repo.get_transitions(
-                team_id=team_id, normalized=normalized
-            )
-            await redis.invalidate_team_transitions(
-                team_id=team_id
-            )
-
-            stages_result = await self.repo.get(team_id)
-            stages = [
-                StageSchemaRead.from_orm_stage(stage)
-                for stage in stages_result.scalars().all()
-            ]
-            saved_transitions = [
-                TransitionItem(from_=item.from_stage_id, to=item.to_stage_id)
-                for item in transitions_result.scalars().all()
-            ]
-            return ConfigRead(
-                team_id=team_id, stages=stages, transitions=saved_transitions
-            )
+            normalized.append((item.from_stage_id, item.to_stage_id,
+                               item.requires_privilege))
+        result = await self.repo.get_transitions(team_id, normalized)
+        await RedisStageService(self.ctx.redis).invalidate_team_transitions(team_id)
+        return TransitionsConfigRead(
+            team_id=team_id,
+            transitions=[TransitionItem.model_validate(item)
+                         for item in result.scalars().all()],
+        )

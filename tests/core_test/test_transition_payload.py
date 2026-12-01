@@ -6,14 +6,14 @@ from src.scheme.schemas_task_stage import TransitionItem, TransitionReplaceReque
 
 def test_transition_payload_accepts_api_alias():
     payload = TransitionReplaceRequest.model_validate(
-        {"transitions": [{"from": 1, "to": 2}]}
+        {"transitions": [{"from_stage_id": 1, "to_stage_id": 2, "requires_privilege": True}]}
     )
-    assert payload.transitions[0].from_ == 1
-    assert payload.transitions[0].to == 2
+    assert payload.transitions[0].from_stage_id == 1
+    assert payload.transitions[0].to_stage_id == 2
 
 
 def test_transition_payload_defaults_to_empty():
-    assert TransitionReplaceRequest.model_validate({}).transitions == []
+    assert TransitionReplaceRequest.model_validate({"transitions": []}).transitions == []
 
 
 def test_transition_payload_rejects_extra_root_fields():
@@ -23,4 +23,4 @@ def test_transition_payload_rejects_extra_root_fields():
 
 def test_transition_item_rejects_zero_or_negative_ids():
     with pytest.raises(ValidationError):
-        TransitionItem.model_validate({"from": -1, "to": 2})
+        TransitionItem.model_validate({"from_stage_id": -1, "to_stage_id": 2, "requires_privilege": True})

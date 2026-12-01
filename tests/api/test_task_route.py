@@ -71,7 +71,7 @@ async def test_update_task_status_and_write_transaction(
 
     configured = await admin_client.put(
         f"{base_stage}/transitions",
-        json={"transitions": [{"from_stage_id": open_stage["id"], "to_stage_id": end_stage["id"]}]},
+        json={"transitions": [{"from_stage_id": open_stage["id"], "to_stage_id": end_stage["id"], "requires_privilege": True}]},
     )
     assert configured.status_code == 200, configured.text
 
@@ -89,8 +89,8 @@ async def test_update_task_status_and_write_transaction(
     )
     assert history.status_code == 200, history.text
     assert len(history.json()) == 1
-    assert history.json()[0]["from_stage_id"]["id"] == open_stage["id"]
-    assert history.json()[0]["to_stage_id"]["id"] == end_stage["id"]
+    assert history.json()[0]["from_stage"]["id"] == open_stage["id"]
+    assert history.json()[0]["to_stage"]["id"] == end_stage["id"]
 
 
 @pytest.mark.asyncio
@@ -106,7 +106,7 @@ async def test_update_task_status_rejects_unconfigured_transition(
         f"/api/teams/{team_id}/tasks/update-task/{task['id']}/status",
         json={"stage_id": end_stage["id"], "grade": 4},
     )
-    assert response.status_code == 400, response.text
+    assert response.status_code == 422, response.text
 
 
 @pytest.mark.asyncio

@@ -56,21 +56,21 @@ def test_stage_create_rejects_empty_name(name):
 
 
 def test_transition_item_uses_api_from_alias():
-    item = TransitionItem.model_validate({"from": 10, "to": 20})
-    assert item.from_ == 10
-    assert item.to == 20
-    assert item.model_dump(by_alias=True) == {"from": 10, "to": 20}
+    item = TransitionItem.model_validate({"from_stage_id": 10, "to_stage_id": 20, "requires_privilege": True})
+    assert item.from_stage_id == 10
+    assert item.to_stage_id == 20
+    assert item.model_dump(by_alias=True) == {"from_stage_id": 10, "to_stage_id": 20, "requires_privilege": True}
 
 
 def test_transition_item_rejects_non_positive_ids_and_extra_fields():
     with pytest.raises(ValidationError):
-        TransitionItem.model_validate({"from": 0, "to": 2})
+        TransitionItem.model_validate({"from_stage_id": 0, "to_stage_id": 2, "requires_privilege": True})
     with pytest.raises(ValidationError):
-        TransitionItem.model_validate({"from": 1, "to": 2, "extra": True})
+        TransitionItem.model_validate({"from_stage_id": 1, "to_stage_id": 2, "extra": True, "requires_privilege": True})
 
 
 def test_transition_replace_defaults_to_empty_list():
-    assert TransitionReplaceRequest().transitions == []
+    assert TransitionReplaceRequest(transitions=[]).transitions == []
 
 
 def test_stage_schema_maps_sqlalchemy_stage_type_attribute():

@@ -2,8 +2,10 @@ from sqlalchemy import func, select, update, delete
 from datetime import datetime, UTC
 
 from src.models.model_tasks import Task, TeamTaskStage, TeamStageTransition
-from src.models.model_team import Team
+from src.models.model_team import Team, TeamMember
+from src.scheme.schemas_team import TeamRole
 from src.database.database import SessionDep
+from src.exceptions import exceptions as c_exp
 
 
 class StageRepository:
@@ -76,6 +78,7 @@ class StageRepository:
             .where(
                 TeamTaskStage.team_id == team_id,
                 TeamTaskStage.position > after_position,
+                TeamTaskStage.deleted_at.is_(None),
             )
             .values(position=TeamTaskStage.position - 1)
             .execution_options(synchronize_session="fetch")
@@ -109,8 +112,14 @@ class StageRepository:
         return int(result.scalar_one())
 
     async def delete(self, stage: TeamTaskStage):
+        max_position = await self.session.scalar(
+            select(func.max(TeamTaskStage.position)).where(
+                TeamTaskStage.team_id == stage.team_id
+            )
+        )
+        stage.position = max_position + 1
         stage.deleted_at = datetime.now(UTC)
-        await self.session.delete(stage)
+        await self.session.commit()
 
     async def delete_stage_transitions(self, team_id: int, stage_id: int) -> None:
         await self.session.execute(
@@ -134,7 +143,7 @@ class StageRepository:
         return result
 
     async def get_transitions(
-        self,  team_id: int, normalized: list[tuple[int, int]]
+        self,  team_id: int, normalized: list[tuple[int, int, bool]]
     ):
         async with self.session.begin_nested():
             await self.session.execute(
@@ -147,8 +156,9 @@ class StageRepository:
                     team_id=team_id,
                     from_stage_id=from_id,
                     to_stage_id=to_id,
+                    requires_privilege=requires_privilege,
                 )
-                for from_id, to_id in normalized
+                for from_id, to_id, requires_privilege in normalized
             ])
 
         await self.session.commit()

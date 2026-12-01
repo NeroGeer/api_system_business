@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine, async_sessionmaker, AsyncSession,
 )
 from sqlalchemy.pool import NullPool
-from fakeredis.aioredis import FakeRedis
 
 TEST_SETTINGS = {
     "DB__URL": "postgresql+asyncpg://user:password@localhost:5432/test_db",
@@ -53,6 +52,30 @@ async def test_async_session(test_engine):
     return async_sessionmaker(bind=test_engine, expire_on_commit=False)
 
 
+class FakeRedis:
+    """Per-test in-memory Redis substitute implementing the used API."""
+
+    def __init__(self):
+        self.data: dict[str, str] = {}
+
+    async def get(self, key, *args, **kwargs):
+        return self.data.get(key)
+
+    async def set(self, key, value, *args, **kwargs):
+        self.data[key] = value
+        return True
+
+    async def delete(self, *keys):
+        deleted = 0
+        for key in keys:
+            deleted += int(key in self.data)
+            self.data.pop(key, None)
+        return deleted
+
+    async def ping(self):
+        return True
+
+
 @pytest_asyncio.fixture(scope="session")
 async def ensure_test_database():
     """Create the dedicated test database when it does not exist."""
@@ -94,8 +117,7 @@ async def test_prepare_database(test_engine, app):
 
 @pytest_asyncio.fixture
 async def fake_redis():
-    async with FakeRedis(decode_responses=True) as redis:
-        yield redis
+    return FakeRedis()
 
 
 @pytest_asyncio.fixture

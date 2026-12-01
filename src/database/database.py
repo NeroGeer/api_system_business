@@ -1,7 +1,8 @@
 import json
 from enum import Enum
-from typing import Annotated, Type, Callable, Awaitable, Any, TypeVar
-from datetime import datetime, UTC, date
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Type, Any
+from datetime import date, datetime, UTC
 
 from fastapi import Depends
 from redis.asyncio import Redis
@@ -9,9 +10,8 @@ from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.database.config import settings
+from src.exceptions import exceptions as c_exp
 from src.logger.logger import logger
-
-T = TypeVar("T")
 
 DATABASE_URL: str = str(settings.db.url)
 
@@ -51,7 +51,11 @@ async def get_session() -> AsyncSession:
 SessionDep: Type[AsyncSession] = Annotated[AsyncSession, Depends(get_session)]
 
 redis_client = Redis(
-    host=settings.redis.url, port=settings.redis.port, decode_responses=True
+    host=settings.redis.url,
+    port=settings.redis.port,
+    decode_responses=True,
+    socket_connect_timeout=2,
+    socket_timeout=2,
 )
 
 
@@ -89,6 +93,7 @@ class RedisKeys(str, Enum):
     TASK_COMMENTS = "task:{task_id}:comments"
     TASK_STAGE = "task:{task_id}:stage"
     STAGE_TRANSACTION = "task:{task_id}:stage:transactions"
+    TEAM_STAGE_HISTORY = "team:{team_id}:stage:history"
     TEAM_STAGE_TRANSITIONS = "team:{team_id}:stage:transitions"
 
     def format(self, **kwargs):
@@ -141,7 +146,7 @@ class RedisStageService:
 
     @staticmethod
     def _team_history_key(team_id: int) -> str:
-        return RedisKeys.TEAM_STAGE_TRANSITIONS.format(
+        return RedisKeys.TEAM_STAGE_HISTORY.format(
             team_id=team_id,
         )
 
@@ -154,38 +159,36 @@ class RedisStageService:
     async def _get_or_set(
         self,
         key: str,
-        loader: Callable[[], Awaitable[T]],
-    ) -> T:
-        """Return cached data or load it from the source."""
-
+        loader: Callable[[], Awaitable[Any]],
+    ) -> Any:
         try:
             cached = await self.redis.get(key)
+        except c_exp.InvalidReedRedisKeyError as exc:
+            logger.warning(f"Redis read failed for key {key}: {exc}")
+            cached = None
 
-            if cached is not None:
-                return json.loads(cached)
-
-        except (RedisError, json.JSONDecodeError):
-            logger.warning(
-                "Redis cache read failed: key=%s",
-                key,
-                exc_info=True,
-            )
+        if cached is not None:
+            try:
+                decoded = json.loads(cached)
+                if isinstance(decoded, list):
+                    return decoded
+            except (ValueError, TypeError) as exc:
+                logger.warning(f"Invalid Redis JSON for key {key}: {exc}")
 
         data = await loader()
 
         try:
             await self.redis.set(
                 key,
-                self._serialize(data),
+                json.dumps(
+                    data,
+                    ensure_ascii=False,
+                    default=self._json_default,
+                ),
                 ex=self.CACHE_TTL,
             )
-
-        except RedisError:
-            logger.warning(
-                "Redis cache write failed: key=%s",
-                key,
-                exc_info=True,
-            )
+        except c_exp.InvalidWriteRedisKeyError as exc:
+            logger.warning(f"Redis write failed for key {key}")
 
         return data
 
@@ -218,16 +221,11 @@ class RedisStageService:
             "position": stage.position,
         }
 
-    # ==========================================
-    # Allowed stage transitions
-    # ==========================================
-
     async def get_team_transitions(
         self,
         team_id: int,
-        loader: Callable[[], Awaitable[list[dict]]],
-    ) -> list[dict]:
-        """Return allowed stage transitions."""
+        loader: Callable[[], Awaitable[list]],
+    ) -> list:
 
         return await self._get_or_set(
             key=self._team_transitions_key(team_id),
@@ -251,10 +249,6 @@ class RedisStageService:
         """Invalidate the team's stage configuration cache."""
 
         await self.invalidate_team_transitions(team_id)
-
-    # ==========================================
-    # Stage-change history
-    # ==========================================
 
     async def _get_history(
         self,

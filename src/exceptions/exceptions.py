@@ -14,6 +14,16 @@ class InternalRedisKeyServerError(AppError):
     detail = "Redis read failed for key"
 
 
+class TaskStatusError(AppError):
+    status_code = 422
+    detail = "Invalid status transition"
+
+
+class StageNotEmpty(AppError):
+    status_code = 422
+    detail = "Stage not empty"
+
+
 class FilterContextError(AppError):
     status_code = 422
     detail = "task_id is required when check_executor=True"
@@ -217,8 +227,3 @@ class InvalidTimeRangeError(AppError):
 class TeamRequiredError(AppError):
     status_code = 400
     detail = "team_id required"
-
-
-class TaskStatusError(AppError):
-    status_code = 400
-    detail = "Invalid status transition"

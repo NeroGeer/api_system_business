@@ -32,13 +32,6 @@ class TaskRepository:
         self.session.add(TaskStageEvent(task_id=task.id, payload=event))
         return await self._save(task)
 
-    async def is_manager(self, user_id: int, team_id: int) -> bool:
-        return bool(await self.session.scalar(select(exists().where(
-            TeamMember.user_id == user_id,
-            TeamMember.team_id == team_id,
-            TeamMember.role == TeamRole.manager,
-        ))))
-
     async def validate_team(
             self,
             user_id: int,
@@ -108,15 +101,21 @@ class TaskRepository:
     ):
 
         self.session.add(data)
-        await self.session.commit()
-        return await self.get_task_id(task_id=data.id, team_id=data.team_id)
+        return await self._save(data)
 
     async def update(
             self,
             task: Task,
     ):
+        return await self._save(task)
+
+    async def _save(self, task: Task) -> Task:
+        await self.session.flush()
+        loaded = await self.get_task_id(task_id=task.id, team_id=task.team_id)
+        if loaded is None:
+            raise RuntimeError("Saved task could not be reloaded")
         await self.session.commit()
-        return await self.get_task_id(task_id=task.id, team_id=task.team_id)
+        return loaded
 
     async def delete(self, task: Task) -> None:
         task.deleted_at = datetime.now(UTC)
@@ -144,14 +143,15 @@ class TaskRepository:
         )
         return result
 
-    async def get_list_transitions_for_task(self, team_id: int):
-        result = await self.session.execute(
-            select(TeamStageTransition)
-            .where(TeamStageTransition.team_id == team_id)
-            .order_by(
-                TeamStageTransition.from_stage_id,
-                TeamStageTransition.to_stage_id,
-            )
-        )
-
-        return result
+    async def has_transition(
+        self, team_id: int, from_stage_id: int, to_stage_id: int,
+        *, is_privileged: bool,
+    ) -> bool:
+        conditions = [
+            TeamStageTransition.team_id == team_id,
+            TeamStageTransition.from_stage_id == from_stage_id,
+            TeamStageTransition.to_stage_id == to_stage_id,
+        ]
+        if not is_privileged:
+            conditions.append(TeamStageTransition.requires_privilege.is_(False))
+        return bool(await self.session.scalar(select(exists().where(*conditions))))

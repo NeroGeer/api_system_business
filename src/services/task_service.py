@@ -33,7 +33,7 @@ class TaskService:
         ):
             raise c_exp.ExecutorNotFoundInTeamError()
 
-    async def task_stmt(self, task_id: int, team_id: int) -> Task | None:
+    async def task_stmt(self, task_id: int, team_id: int) -> Task:
         """
         Fetch a task by ID within a specific team.
 
@@ -99,33 +99,20 @@ class TaskService:
 
         return open_stages[0]
 
-    async def _get_transitions(
-            self,
-            team_id: int,
-    ) -> list:
-        result = await self.repo.get_list_transitions_for_task(
-            team_id=team_id,
-        )
-
-        return result.scalars().all()
-
     async def _check_transition(
             self,
             team_id: int,
             from_stage_id: int,
             to_stage_id: int,
+            *, is_privileged: bool,
     ) -> None:
         """
         Checks whether the transition is configured
         in the team's workflow.
         """
 
-        transitions = await self._get_transitions(team_id)
-
-        allowed = any(
-            transition.from_stage_id == from_stage_id
-            and transition.to_stage_id == to_stage_id
-            for transition in transitions
+        allowed = await self.repo.has_transition(
+            team_id, from_stage_id, to_stage_id, is_privileged=is_privileged
         )
 
         if not allowed:
@@ -191,7 +178,7 @@ class TaskService:
         return tasks
 
     async def get_task_stage_transactions(self) -> list[dict]:
-        """Return the task's recent stage-change history from Redis."""
+        """Return durable stage-change history from PostgreSQL."""
         team_id = self.ctx.scope.team_id
         task_id = self.ctx.scope.task_id
         await self.ctx.require_admin_or_team_role_or_executor(
@@ -199,11 +186,7 @@ class TaskService:
             check_executor=True,
         )
         await self.task_stmt(task_id=task_id, team_id=team_id)
-        redis = RedisStageService(redis=self.ctx.redis)
-
-        return await redis.get_task_transactions(
-            task_id=task_id,
-        )
+        return await self.repo.get_stage_history(task_id)
 
     async def get_avg_grade_task_make_date_range(self):
 
@@ -368,7 +351,9 @@ class TaskService:
         is_executor = task.executor_user_id == user_id
         is_privileged = result.is_admin or result.is_team_role
 
-        if not is_privileged and not is_executor:
+        if not is_privileged and (
+            not is_executor or not await self.repo.validate_team(user_id, team_id)
+        ):
             raise c_exp.PermissionDeniedError()
 
         old_stage = await self._get_stage(
@@ -390,21 +375,11 @@ class TaskService:
             team_id=team_id,
             from_stage_id=old_stage.id,
             to_stage_id=new_stage.id,
+            is_privileged=is_privileged,
         )
 
         leaving_end = old_stage.stage_type == StageType.END
         entering_end = new_stage.stage_type == StageType.END
-
-        # Executor restrictions.
-        if not is_privileged:
-
-            if not is_executor:
-                raise c_exp.PermissionDeniedError()
-
-            if entering_end or leaving_end:
-                raise c_exp.PermissionDeniedError(
-                    "Only manager or administrator can close or reopen a task"
-                )
 
         if (
                 old_stage.stage_type == StageType.OPEN
@@ -413,11 +388,7 @@ class TaskService:
         ):
             raise c_exp.ExecutorDataError()
 
-        # Closing task.
         if entering_end:
-
-            if not is_privileged:
-                raise c_exp.PermissionDeniedError()
 
             if data.grade is None:
                 raise c_exp.GradeDataError()
@@ -430,10 +401,10 @@ class TaskService:
             )
 
         elif leaving_end:
-
-            if not is_privileged:
-                raise c_exp.PermissionDeniedError()
-
+            if data.grade is not None:
+                raise c_exp.GradeDataError(
+                    "Grade can only be assigned when entering END"
+                )
             task.grade = None
             task.close_date = None
 
@@ -447,6 +418,7 @@ class TaskService:
                     "Grade can only be assigned when entering END"
                 )
 
+        task.change_stage_at = datetime.now(UTC)
         task.stage_id = new_stage.id
 
         logger.debug(
@@ -454,17 +426,19 @@ class TaskService:
             f"from={old_stage.id}, to={new_stage.id}"
         )
 
-        updated_task = await self.repo.update(task=task)
-
-        await redis.add_transaction(
-            task_id=task.id,
-            team_id=team_id,
-            from_stage=old_stage,
-            to_stage=new_stage,
-            user_id=user_id,
-        )
-
-        return updated_task
+        event = {
+            "from_stage_id": old_stage.id,
+            "to_stage_id": new_stage.id,
+            "from_stage": StageSchemaRead.model_validate(old_stage).model_dump(
+                mode="json"
+            ),
+            "to_stage": StageSchemaRead.model_validate(new_stage).model_dump(
+                mode="json"
+            ),
+            "user_id": user_id,
+            "changed_at": task.change_stage_at.isoformat(),
+        }
+        return await self.repo.save_stage_change(task, event)
 
     async def update_task_executor(
             self,

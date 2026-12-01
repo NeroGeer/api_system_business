@@ -1,4 +1,4 @@
-from datetime import datetime
+from pydantic import AwareDatetime
 from enum import Enum
 
 from pydantic import BaseModel, ConfigDict
@@ -19,7 +19,7 @@ class CommentSchema(BaseModel):
     task_id: int
     user_id: int
     text: str
-    created_at: datetime
+    created_at: AwareDatetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -47,10 +47,10 @@ class TaskSchema(BaseModel):
 
     stage: StageSchemaRead
 
-    deadline: datetime | None = None
+    deadline: AwareDatetime | None = None
 
     grade: GradeTask | None = None
-    close_date: datetime | None = None
+    close_date: AwareDatetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -61,13 +61,13 @@ class TaskCreateSchema(BaseModel):
     description: str
     title: str
 
-    deadline: datetime
+    deadline: AwareDatetime
 
 
 class UpdateTaskSchema(BaseModel):
     title: str | None = None
     description: str | None = None
-    deadline: datetime | None = None
+    deadline: AwareDatetime | None = None
 
 
 class UpdateTaskStageSchema(BaseModel):

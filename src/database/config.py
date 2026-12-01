@@ -142,5 +142,5 @@ class Settings(BaseSettings):
 
 try:
     settings = Settings()
-except ValidationError as e:
-    raise RuntimeError(f"Invalid configuration: {e}")
+except ValidationError:
+    raise RuntimeError("Invalid application configuration") from None

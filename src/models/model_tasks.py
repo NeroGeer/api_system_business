@@ -217,11 +217,20 @@ class TeamStageTransition(Base):
     )
     from_stage_id: Mapped[int] = mapped_column(nullable=False)
     to_stage_id: Mapped[int] = mapped_column(nullable=False)
+    requires_privilege: Mapped[bool] = mapped_column(
+        nullable=False, server_default=text("true")
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
     )
 
     from_stage: Mapped["TeamTaskStage"] = relationship(

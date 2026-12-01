@@ -4,7 +4,6 @@ import os
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-# Import every model module before create_all so all tables are registered.
 from src.models.model_user import Role, User
 from src.models import model_jwt, model_meeting, model_tasks, model_team  # noqa: F401
 from src.models.model_base import Base
@@ -26,8 +25,11 @@ async def initialize_database() -> None:
         )
 
     if admin_email and admin_password:
-        if len(admin_password) < 12:
-            raise RuntimeError("BOOTSTRAP_ADMIN_PASSWORD must contain at least 12 characters")
+        if (
+            len(admin_password) < 12
+            or len(admin_password.encode("utf-8")) > 72
+        ):
+            raise RuntimeError("Bootstrap password must contain 12 characters minimum and 72 bytes maximum")
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
         async with session_factory() as session:
             admin_role = await session.get(Role, 1)

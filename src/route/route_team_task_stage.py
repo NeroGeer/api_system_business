@@ -7,10 +7,10 @@ from src.services.task_stage_services import StageManagementService
 from src.scheme.schemas_task_stage import (
     StageSchema,
     StageSchemaRead,
-    TransitionItem,
     StageCreate,
     UpdateStageRename,
-    ConfigRead,
+    BoardRead,
+    TransitionsConfigRead,
     TransitionReplaceRequest,
 )
 from src.core.context.base_context import (
@@ -35,16 +35,15 @@ async def get_all_stage(
     return await serv_fact.get_stages_by_team_id()
 
 
-@route_stage.get("/stage/config", response_model=ConfigRead, include_in_schema=False)
-@route_stage.get("/config", response_model=ConfigRead)
-async def get_stage_config(
+@route_stage.get("/board", response_model=BoardRead, deprecated=True)
+async def get_board_config(
         ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
 ):
     serv_fact = build_service(StageRepository, StageManagementService, ctx.session, ctx)
-    return await serv_fact.get_config()
+    return await serv_fact.get_board_config()
 
 
-@route_stage.get("/transitions", response_model=list[TransitionItem])
+@route_stage.get("/transitions", response_model=TransitionsConfigRead)
 async def get_stage_transitions(
         ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
 ):
@@ -110,8 +109,7 @@ async def delete_stage_by_id(
     return await serv_fact.delete_middle_stage()
 
 
-@route_stage.put("/stage/transitions", response_model=ConfigRead, include_in_schema=False)
-@route_stage.put("/transitions", response_model=ConfigRead)
+@route_stage.put("/transitions", response_model=TransitionsConfigRead)
 async def replace_transitions_task_stage(
         ctx: Annotated[
             BaseContext,
