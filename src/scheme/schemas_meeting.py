@@ -1,8 +1,7 @@
-from datetime import timedelta
-from pydantic import AwareDatetime
+from datetime import datetime, timedelta
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 
 class MeetingCreateSchema(BaseModel):
@@ -40,7 +39,7 @@ class MeetingOutSchema(BaseModel):
 
     start_time: AwareDatetime
     end_time: AwareDatetime
-    created_at: AwareDatetime
+    created_at: datetime
 
     participants: list[MeetingParticipantOutSchema]
 
@@ -51,8 +50,8 @@ class MeetingUpdateSchema(BaseModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=255)
     description: Optional[str] = Field(default=None, min_length=1)
 
-    start_time: Optional[AwareDatetime] = None
-    end_time: Optional[AwareDatetime] = None
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
 
     participants: Optional[list[int]] = None
 

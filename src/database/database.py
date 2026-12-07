@@ -163,7 +163,7 @@ class RedisStageService:
     ) -> Any:
         try:
             cached = await self.redis.get(key)
-        except c_exp.InvalidReedRedisKeyError as exc:
+        except RedisError as exc:
             logger.warning(f"Redis read failed for key {key}: {exc}")
             cached = None
 
@@ -187,7 +187,7 @@ class RedisStageService:
                 ),
                 ex=self.CACHE_TTL,
             )
-        except c_exp.InvalidWriteRedisKeyError as exc:
+        except RedisError as exc:
             logger.warning(f"Redis write failed for key {key}")
 
         return data

@@ -89,22 +89,17 @@ async def test_update_meeting(admin_client: AsyncClient, team_with_member):
 
 
 @pytest.mark.asyncio
-async def test_delete_participants(
-        admin_client: AsyncClient,
-        team_with_member,
-):
+async def test_delete_participants(admin_client: AsyncClient, team_with_member):
     user_id = team_with_member["user_id"]
-    team_id = team_with_member["id"]
-
     create = await admin_client.post(
-        f"/api/teams/{team_id}/meeting",
+        f"/api/teams/{team_with_member['id']}/meeting",
         json={
             "title": "Meeting",
             "description": "desc",
             "start_time": "2026-01-01T10:00:00Z",
             "end_time": "2026-01-01T11:00:00Z",
-            "participants": [user_id],
-        },
+            "participants": [user_id]
+        }
     )
 
     data = assert_created(create)
@@ -113,12 +108,11 @@ async def test_delete_participants(
     assert data["participants"] == [{"user_id": user_id}]
 
     response = await admin_client.request(
-        method="DELETE",
-        url=f"/api/teams/{team_id}/meeting/{meeting_id}/participants",
-        json=[user_id],
+        "DELETE", f"/api/teams/{team_with_member['id']}/meeting/{meeting_id}/participants",
+        json=[user_id]
     )
 
-    assert response.status_code == 204, response.text
+    assert response.status_code == 204
 
 
 @pytest.mark.asyncio

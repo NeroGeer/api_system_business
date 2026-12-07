@@ -74,6 +74,12 @@ class Task(Base):
         lazy="joined",
     )
 
+    ##TODO добавить на фронт коментарий статуса
+    # latest_comment: Mapped[str | None] = mapped_column(
+    #     String(2000), nullable=True, default="", server_default=text("''")
+    # )
+    ##TODO добавить на фронт коментарий отката статуса
+    # return_reason: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     last_executor_user_id: Mapped[int | None] = mapped_column(nullable=True)
     title: Mapped[str] = mapped_column(String, nullable=False)
     description: Mapped[str] = mapped_column(String, nullable=False)

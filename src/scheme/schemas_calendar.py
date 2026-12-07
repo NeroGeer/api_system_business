@@ -1,5 +1,4 @@
-from datetime import date
-from pydantic import AwareDatetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -11,8 +10,8 @@ class CalendarEventSchema(BaseModel):
 
     title: str
 
-    start: AwareDatetime
-    end: AwareDatetime | None
+    start: datetime
+    end: datetime | None
 
     model_config = ConfigDict(from_attributes=True)
 

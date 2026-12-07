@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import and_, exists, or_, select
 
 from src.logger.logger import logger
 from src.database.database import SessionDep
@@ -8,6 +8,23 @@ from src.models.model_user import User, Role
 class UserRepository:
     def __init__(self, session: SessionDep):
         self.session = session
+
+    async def has_user_tasks(self, user_id: int) -> bool:
+        stmt = select(
+            exists().where(
+                Task.deleted_at.is_(None),
+                or_(
+                    Task.executor_user_id == user_id,
+                    and_(
+                        Task.last_executor_user_id == user_id,
+                        Task.close_date.is_not(None),
+                    ),
+                ),
+            )
+        )
+
+        return bool(await self.session.scalar(stmt))
+
 
     async def get(self, user_id: int) -> User | None:
         return await self.session.get(User, user_id)

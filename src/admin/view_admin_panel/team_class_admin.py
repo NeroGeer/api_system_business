@@ -22,6 +22,7 @@ class TeamAdmin(ModelView, model=Team):
 
 
 class TeamMemberAdmin(ModelView, model=TeamMember):
+    can_delete = False
     name = "Team Member"
     name_plural = "Team Members"
 

@@ -9,6 +9,7 @@ from src.models.model_user import Permission, Role, User
 
 
 class UserAdmin(ModelView, model=User):
+    can_delete = False
     name = "User"
     name_plural = "Users"
 

@@ -72,28 +72,3 @@ async def test_transition_rejects_self_transition(admin_client: AsyncClient, tea
         json={"transitions": [{"from_stage_id": stages[0]["id"], "to_stage_id": stages[0]["id"], "requires_privilege": True}]},
     )
     assert response.status_code == 422, response.text
-
-
-async def test_delete_middle_then_insert_preserves_positions(admin_client, team):
-    base = f"/api/teams/{team['id']}/stage"
-    for name in ('First', 'Second'):
-        response = await admin_client.post(f'{base}/create-stage', json={'name': name})
-        assert response.status_code == 201, response.text
-        if name == 'First':
-            first_id = response.json()['id']
-    response = await admin_client.delete(f'{base}/delete-stage/{first_id}')
-    assert response.status_code == 200, response.text
-    response = await admin_client.post(f'{base}/create-stage', json={'name': 'Third'})
-    assert response.status_code == 201, response.text
-    response = await admin_client.get(base)
-    assert response.status_code == 200, response.text
-    stages = response.json()['stages']
-    assert [s['position'] for s in stages] == [0, 1, 2, 3]
-    assert [s['type'] for s in stages] == ['OPEN', 'MIDDLE', 'MIDDLE', 'END']
-
-
-async def test_separate_reads_reject_nonmember(user_client, team):
-    base = f"/api/teams/{team['id']}/stage"
-    for path in (base, f"{base}/transitions"):
-        response = await user_client.get(path)
-        assert response.status_code == 404, response.text

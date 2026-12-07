@@ -9,6 +9,7 @@ from src.scheme.schemas_task import (
     TaskCreateSchema,
     TaskSchema,
     UpdateTaskSchema,
+    UpdateTaskCommentSchema,
     UpdateTaskStageSchema, UpdateTaskExecutorSchema,
 )
 from src.core.context.base_context import (
@@ -107,6 +108,21 @@ async def update_task_by_id(
                               session=ctx.session,
                               ctx=ctx)
     return await serv_fact.update_task(data=data)
+
+
+##TODO добавить на фронт коментарий статуса
+# @route_task.patch(
+#     "/update-task/{task_id}/latest-comment", status_code=200, response_model=TaskSchema
+# )
+# async def update_task_latest_comment(
+#         ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+#         data: UpdateTaskCommentSchema,
+# ):
+#     serv_fact = build_service(repository_cls=TaskRepository,
+#                               service_cls=TaskService,
+#                               session=ctx.session,
+#                               ctx=ctx)
+#     return await serv_fact.update_task_comment(data=data)
 
 
 @route_task.patch(

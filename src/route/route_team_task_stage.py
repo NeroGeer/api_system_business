@@ -8,6 +8,7 @@ from src.scheme.schemas_task_stage import (
     StageSchema,
     StageSchemaRead,
     StageCreate,
+    StageMove,
     UpdateStageRename,
     BoardRead,
     TransitionsConfigRead,
@@ -35,7 +36,7 @@ async def get_all_stage(
     return await serv_fact.get_stages_by_team_id()
 
 
-@route_stage.get("/board", response_model=BoardRead, deprecated=True)
+@route_stage.get("/board", response_model=BoardRead)
 async def get_board_config(
         ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
 ):
@@ -93,6 +94,18 @@ async def update_task_by_id(
                               session=ctx.session,
                               ctx=ctx)
     return await serv_fact.update_name_stage(data=data)
+
+
+@route_stage.patch("/{stage_id}/position", response_model=StageSchema)
+async def move_stage(
+        ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+        data: StageMove,
+):
+    serv_fact = build_service(repository_cls=StageRepository,
+                              service_cls=StageManagementService,
+                              session=ctx.session,
+                              ctx=ctx)
+    return await serv_fact.move_middle_stage(data)
 
 
 @route_stage.delete("/delete-stage/{stage_id}", status_code=200)

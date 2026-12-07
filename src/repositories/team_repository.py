@@ -1,15 +1,46 @@
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, exists
 from sqlalchemy.orm import selectinload
 
 from src.database.database import SessionDep
 from src.models.model_team import Team, TeamMember
-from src.models.model_tasks import TeamTaskStage
+from src.models.model_tasks import TeamTaskStage, Task
 from src.scheme.schemas_task_stage import StageType
 
 
 class TeamRepository:
     def __init__(self, session: SessionDep):
         self.session = session
+
+    async def lock_team(self, team_id: int) -> None:
+        stmt = (
+            select(Team.id)
+            .where(Team.id == team_id)
+            .with_for_update()
+        )
+
+        await self.session.execute(stmt)
+
+    async def has_member_tasks(
+            self,
+            team_id: int,
+            user_id: int,
+    ) -> bool:
+        stmt = select(
+            exists()
+            .where(
+                Task.team_id == team_id,
+                Task.deleted_at.is_(None),
+                or_(
+                    Task.executor_user_id == user_id,
+                    and_(
+                        Task.last_executor_user_id == user_id,
+                        Task.close_date.is_not(None),
+                    ),
+                ),
+            )
+        )
+
+        return bool(await self.session.scalar(stmt))
 
     async def get(self, team_id: int) -> Team | None:
         return await self.session.scalar(

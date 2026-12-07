@@ -1,11 +1,9 @@
-from sqlalchemy import func, select, update, delete
+from sqlalchemy import func, select, update, delete, case
 from datetime import datetime, UTC
 
 from src.models.model_tasks import Task, TeamTaskStage, TeamStageTransition
-from src.models.model_team import Team, TeamMember
-from src.scheme.schemas_team import TeamRole
+from src.models.model_team import Team
 from src.database.database import SessionDep
-from src.exceptions import exceptions as c_exp
 
 
 class StageRepository:
@@ -24,6 +22,20 @@ class StageRepository:
             select(Team.id).where(Team.id == team_id).with_for_update()
         )
         return result.scalar_one_or_none()
+
+    async def move_middle(self, team_id: int, stage_id: int, old: int, new: int):
+        if old != new:
+            await self.session.execute(
+                update(TeamTaskStage).where(
+                    TeamTaskStage.team_id == team_id,
+                    TeamTaskStage.deleted_at.is_(None),
+                    TeamTaskStage.position.between(min(old, new), max(old, new)),
+                ).values(position=case(
+                    (TeamTaskStage.id == stage_id, new),
+                    else_=TeamTaskStage.position + (1 if new < old else -1),
+                )).execution_options(synchronize_session="fetch")
+            )
+        await self.session.commit()
 
     async def get(self, team_id: int):
         result = await self.session.execute(

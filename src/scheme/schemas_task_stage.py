@@ -45,6 +45,11 @@ class StageCreate(BaseModel):
         return value
 
 
+class StageMove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    position: int = Field(ge=1, strict=True)
+
+
 class UpdateStageRename(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 

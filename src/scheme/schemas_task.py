@@ -1,9 +1,16 @@
-from pydantic import AwareDatetime
+from datetime import datetime
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+from typing import Annotated
 
 from src.scheme.schemas_task_stage import StageSchemaRead
+
+##TODO добавить на фронт коментарий статуса и отката статуса
+#ReturnReason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+#TaskCommentText = Annotated[
+#     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+# ]
 
 
 class GradeTask(int, Enum):
@@ -19,7 +26,7 @@ class CommentSchema(BaseModel):
     task_id: int
     user_id: int
     text: str
-    created_at: AwareDatetime
+    created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -45,17 +52,21 @@ class TaskSchema(BaseModel):
     description: str
     title: str
 
+    latest_comment: str | None = None
+    return_reason: str | None = None
+
     stage: StageSchemaRead
 
-    deadline: AwareDatetime | None = None
+    deadline: datetime | None = None
 
     grade: GradeTask | None = None
-    close_date: AwareDatetime | None = None
+    close_date: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class TaskCreateSchema(BaseModel):
+    #latest_comment: TaskCommentText | None = None
     executor_user_id: int | None = None
 
     description: str
@@ -70,8 +81,13 @@ class UpdateTaskSchema(BaseModel):
     deadline: AwareDatetime | None = None
 
 
+class UpdateTaskCommentSchema(BaseModel):
+    latest_comment: TaskCommentText
+
+
 class UpdateTaskStageSchema(BaseModel):
     stage_id: int
+    #return_reason: ReturnReason | None = None
 
     grade: GradeTask | None = None
 

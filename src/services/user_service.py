@@ -85,5 +85,15 @@ class UserService:
         user = await self.repo.get(self.ctx.current_user.id)
         if not user:
             raise c_exp.UserNotFoundError()
+
+        if await self.repo.has_user_tasks(user_id=user.id):
+            logger.warning(
+                "User deletion blocked due to related tasks: user_id=%s",
+                user.id,
+            )
+            raise c_exp.TaskStatusError(
+                "User has assigned or closed tasks"
+            )
+
         await self.repo.delete(self.ctx.current_user)
         return {"message": "User deleted successfully"}

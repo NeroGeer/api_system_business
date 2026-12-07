@@ -7,7 +7,6 @@ from src.models.model_tasks import (
     Task, TaskStageEvent, TeamTaskStage, TeamStageTransition,
 )
 from src.database.database import SessionDep
-from src.scheme.schemas_team import TeamRole
 from src.models.model_team import Team, TeamMember
 
 
@@ -87,7 +86,7 @@ class TaskRepository:
         avg_grade = await self.session.scalar(
             select(func.avg(Task.grade)).where(
                 Task.team_id == team_id,
-                Task.executor_user_id == user_id,
+                func.coalesce(Task.last_executor_user_id, Task.executor_user_id) == user_id,
                 Task.close_date >= start_dt,
                 Task.close_date < end_dt,
                 Task.deleted_at.is_(None),

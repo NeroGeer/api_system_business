@@ -63,7 +63,7 @@ async def test_update_task_status_and_write_transaction(
     admin_client: AsyncClient, team_with_member, fake_redis
 ):
     team_id = team_with_member["id"]
-    task = await create_task(admin_client, team_id)
+    task = await create_task(admin_client, team_id, executor_user_id=team_with_member["user_id"])
     base_stage = f"/api/teams/{team_id}/stage"
     stages = (await admin_client.get(base_stage)).json()["stages"]
     open_stage = next(item for item in stages if item["type"] == "OPEN")

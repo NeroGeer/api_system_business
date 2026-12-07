@@ -158,7 +158,7 @@ class TeamService:
 
     async def delete_team_member(self):
         """
-        Removes a user from a team.
+        Remove a member from the team.
 
         Rules:
             - user cannot remove themselves
@@ -169,9 +169,9 @@ class TeamService:
         """
         team_id = self.ctx.scope.team_id
         user_id = self.ctx.scope.user_id
-        current_user = self.ctx.current_user.id
+        current_user_id = self.ctx.current_user.id
 
-        if current_user == user_id:
+        if current_user_id == user_id:
             logger.warning(
                 f"Self-removal attempt blocked: user_id={user_id}, "
                 f"team_id={team_id}"
@@ -180,11 +180,31 @@ class TeamService:
 
         await self.ctx.require_admin_or_team_role_or_executor()
 
-        member = await self.repo.get_member(team_id=team_id, user_id=user_id)
+        await self.repo.lock_team(team_id=team_id)
+
+        member = await self.repo.get_member(
+            team_id=team_id,
+            user_id=user_id,
+        )
 
         if member is None:
             raise c_exp.TeamMemberNotFoundError()
 
+        if await self.repo.has_member_tasks(
+                team_id=team_id,
+                user_id=user_id,
+        ):
+            logger.warning(
+                f"Member removal blocked due to related tasks: "
+                f"team_id={team_id}, user_id={user_id}"
+            )
+            raise c_exp.TaskStatusError(
+                "Member has assigned or closed tasks"
+            )
+
         await self.repo.delete_member(member=member)
 
-        logger.info(f"Team member deleted: team_id={team_id}, user_id={user_id}")
+        logger.info(
+            f"Team member deleted: "
+            f"team_id={team_id}, user_id={user_id}"
+        )

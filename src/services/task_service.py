@@ -7,8 +7,8 @@ from src.logger.logger import logger
 from src.models.model_tasks import Task, TeamTaskStage
 from src.scheme.schemas_task import (
     TaskCreateSchema,
-    TaskSchema,
     UpdateTaskSchema,
+    UpdateTaskCommentSchema,
     UpdateTaskExecutorSchema,
     UpdateTaskStageSchema,
 )
@@ -253,6 +253,7 @@ class TaskService:
             executor_user_id=data.executor_user_id,
             title=data.title,
             description=data.description,
+            #latest_comment=data.latest_comment or "",
             deadline=data.deadline,
         )
 
@@ -309,6 +310,25 @@ class TaskService:
 
         return await self.repo.update(task=task)
 
+    ##TODO добавить на фронт коментарий статуса
+    # async def update_task_comment(self, data: UpdateTaskCommentSchema):
+    #     team_id = self.ctx.scope.team_id
+    #     task_id = self.ctx.scope.task_id
+    #     user_id = self.ctx.current_user.id
+    #     await self.repo.lock_team(team_id)
+    #     permission = await self.ctx.require_admin_or_team_role_or_executor(
+    #         check_executor=True
+    #     )
+    #     task = await self.task_stmt(task_id=task_id, team_id=team_id)
+    #     if not (permission.is_admin or permission.is_team_role):
+    #         if task.executor_user_id != user_id or not await self.repo.validate_team(
+    #                 user_id, team_id
+    #         ):
+    #             raise c_exp.PermissionDeniedError()
+    #
+    #     task.latest_comment = data.latest_comment
+    #     return await self.repo.update(task=task)
+
     async def update_task_stage(
             self,
             data: UpdateTaskStageSchema,
@@ -352,7 +372,7 @@ class TaskService:
         is_privileged = result.is_admin or result.is_team_role
 
         if not is_privileged and (
-            not is_executor or not await self.repo.validate_team(user_id, team_id)
+                not is_executor or not await self.repo.validate_team(user_id, team_id)
         ):
             raise c_exp.PermissionDeniedError()
 
@@ -381,18 +401,25 @@ class TaskService:
         leaving_end = old_stage.stage_type == StageType.END
         entering_end = new_stage.stage_type == StageType.END
 
-        if (
-                old_stage.stage_type == StageType.OPEN
-                and new_stage.stage_type == StageType.MIDDLE
-                and task.executor_user_id is None
-        ):
-            raise c_exp.ExecutorDataError()
+        if (entering_end or leaving_end) and not is_privileged:
+            raise c_exp.PermissionDeniedError()
+
+        if not leaving_end and task.executor_user_id is None:
+            raise c_exp.TaskStatusError("Assign an executor before changing stage")
+
+        ##TODO добавить на фронт коментарий отката статуса
+        # if new_stage.position < old_stage.position and not leaving_end:
+        #     if data.return_reason is None:
+        #         raise c_exp.TaskStatusError("Return reason is required")
+        #     task.return_reason = data.return_reason
 
         if entering_end:
 
             if data.grade is None:
                 raise c_exp.GradeDataError()
 
+            task.last_executor_user_id = task.executor_user_id
+            task.executor_user_id = None
             task.grade = data.grade
             task.close_date = datetime.now(UTC)
 
@@ -405,6 +432,11 @@ class TaskService:
                 raise c_exp.GradeDataError(
                     "Grade can only be assigned when entering END"
                 )
+            previous = task.last_executor_user_id
+            if previous is None:
+                raise c_exp.TaskStatusError("Previous executor is unavailable")
+            await self.validate_user_in_team(previous, team_id)
+            task.executor_user_id = previous
             task.grade = None
             task.close_date = None
 
@@ -417,6 +449,9 @@ class TaskService:
                 raise c_exp.GradeDataError(
                     "Grade can only be assigned when entering END"
                 )
+        ##TODO добавить на фронт коментарий статуса
+        # if data.latest_comment is not None:
+        #     task.latest_comment = data.latest_comment
 
         task.change_stage_at = datetime.now(UTC)
         task.stage_id = new_stage.id
@@ -471,6 +506,9 @@ class TaskService:
             stage_id=task.stage_id,
         )
 
+        if current_stage.stage_type == StageType.END:
+            raise c_exp.TaskStatusError("Closed tasks cannot have an executor")
+
         is_current_executor = data.executor_user_id == user_id
 
         if is_current_executor and not is_privileged:
@@ -481,14 +519,27 @@ class TaskService:
             ):
                 raise c_exp.PermissionDeniedError()
 
+            await self.validate_user_in_team(user_id, team_id)
             task.executor_user_id = user_id
+
+        elif (
+                not is_privileged
+                and data.executor_user_id is None
+                and task.executor_user_id == user_id
+                and current_stage.stage_type == StageType.OPEN
+        ):
+            ##TODO добавить на фронт коментарий отката статуса
+            #if data.return_reason is None:
+            #   raise c_exp.TaskStatusError("Return reason is required")
+            #task.return_reason = data.return_reason
+            task.last_executor_user_id = task.executor_user_id
+            task.executor_user_id = None
 
         elif is_privileged:
 
-            if current_stage.stage_type != StageType.OPEN:
-                raise c_exp.TaskStatusError(
-                    "Executor can only be changed in OPEN stage"
-                )
+            if (current_stage.stage_type != StageType.OPEN
+                    and data.executor_user_id is None):
+                raise c_exp.TaskStatusError("Executor can only be removed in OPEN")
 
             if data.executor_user_id is not None:
 
@@ -497,6 +548,9 @@ class TaskService:
                     team_id=team_id,
                 )
 
+                if (current_stage.stage_type == StageType.MIDDLE
+                        and task.executor_user_id == data.executor_user_id):
+                    raise c_exp.TaskStatusError("Choose a different executor")
                 task.executor_user_id = data.executor_user_id
 
             else:
@@ -554,6 +608,9 @@ class TaskService:
             raise c_exp.TaskStatusError(
                 "Only tasks in OPEN or END can be deleted"
             )
+
+        if task.executor_user_id is not None:
+            raise c_exp.TaskStatusError("Assigned tasks cannot be deleted")
 
         await self.repo.delete(task=task)
 

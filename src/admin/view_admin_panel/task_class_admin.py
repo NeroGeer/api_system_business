@@ -8,6 +8,9 @@ from src.models.model_team import Team
 class TaskAdmin(ModelView, model=Task):
     name = "Task"
     name_plural = "Tasks"
+    can_create = False
+    can_edit = False
+    can_delete = False
 
     column_list = [
         Task.id,

@@ -139,6 +139,29 @@ class StageManagementService:
             logger.info("Stage created: stage_id=%s", saved.id)
             return saved
 
+    async def move_middle_stage(self, data) -> StageSchema:
+        team_id = self.ctx.scope.team_id
+        await self.ctx.require_admin_or_team_role_or_executor()
+
+        if not await self.repo.check_team(team_id):
+            raise c_exp.TeamNotFoundError()
+
+        stages_result = await self.repo.get(team_id)
+        stages = stages_result.scalars().all()
+        self.validate_structure(stages)
+
+        stage = next((s for s in stages if s.id == self.ctx.scope.stage_id), None)
+
+        if stage is None:
+            raise c_exp.StageNotFoundError()
+
+        if (stage.stage_type != StageType.MIDDLE
+                or not 1 <= data.position < stages[-1].position):
+            raise c_exp.InvalidStageOperationError("Only MIDDLE positions can be moved")
+
+        await self.repo.move_middle(team_id, stage.id, stage.position, data.position)
+        return await self.get_stages_by_team_id()
+
     async def update_name_stage(
             self, data: UpdateStageRename
     ) -> StageSchemaRead:
@@ -213,27 +236,8 @@ class StageManagementService:
         ]
 
     async def get_transitions(self) -> TransitionsConfigRead:
-        permission = await self.ctx.require_admin_or_team_role_or_executor(
-            team_role={TeamRole.manager, TeamRole.employee}
-        )
-
-        team_id = self.ctx.scope.team_id
-        privileged = permission.is_admin or permission.is_manager
-
-        redis = RedisStageService(self.ctx.redis)
-
-        async def loader() -> list[dict]:
-            return await self._load_transitions(team_id)
-
-        matrix = await redis.get_team_transitions(team_id, loader)
-
-        return TransitionsConfigRead(
-            team_id=team_id,
-            transitions=[
-                item for item in matrix
-                if privileged or not item["requires_privilege"]
-            ],
-        )
+        board = await self.get_board_config()
+        return TransitionsConfigRead(team_id=board.team_id, transitions=board.transitions)
 
     async def get_board_config(self) -> BoardRead:
         permission = await self.ctx.require_admin_or_team_role_or_executor(
@@ -242,13 +246,20 @@ class StageManagementService:
         team_id = self.ctx.scope.team_id
         privileged = permission.is_admin or permission.is_manager
 
-        stages = (await self.repo.get(team_id)).scalars().all()
+        stages_result = await self.repo.get(team_id)
+        stages = stages_result.scalars().all()
         redis = RedisStageService(self.ctx.redis)
 
         async def loader() -> list[dict]:
             return await self._load_transitions(team_id)
 
         matrix = await redis.get_team_transitions(team_id, loader)
+        end_id = stages[-1].id
+        matrix = [
+            dict(item, requires_privilege=True)
+            if end_id in (item["from_stage_id"], item["to_stage_id"])
+            else item for item in matrix
+        ]
         return BoardRead(
             team_id=team_id,
             is_privileged=privileged,
@@ -269,12 +280,13 @@ class StageManagementService:
         items = TransitionReplaceRequest(transitions=list(transitions)).transitions
         stages = (await self.repo.get(team_id)).scalars().all()
         valid_ids = {stage.id for stage in stages}
+        end_ids = {stage.id for stage in stages if stage.stage_type == StageType.END}
         normalized = []
         for item in items:
             if not {item.from_stage_id, item.to_stage_id} <= valid_ids:
                 raise c_exp.StageNotFoundError()
             normalized.append((item.from_stage_id, item.to_stage_id,
-                               item.requires_privilege))
+                               item.requires_privilege or bool(end_ids & {item.from_stage_id, item.to_stage_id})))
         result = await self.repo.get_transitions(team_id, normalized)
         await RedisStageService(self.ctx.redis).invalidate_team_transitions(team_id)
         return TransitionsConfigRead(
