@@ -11,6 +11,7 @@ from src.scheme.schemas_task import (
     UpdateTaskSchema,
     UpdateTaskCommentSchema,
     UpdateTaskStageSchema, UpdateTaskExecutorSchema,
+    WorkflowNoteKind, WorkflowNoteRead
 )
 from src.core.context.base_context import (
     BaseContext,
@@ -48,6 +49,34 @@ async def get_avg_task_grade_by_user_id(
                               session=ctx.session,
                               ctx=ctx)
     return await serv_fact.get_avg_grade_task_make_date_range()
+
+
+@route_task.get("/{task_id}/latest-comments", response_model=list[WorkflowNoteRead])
+async def get_latest_comments(
+        ctx: Annotated[
+            BaseContext[DateFilter],
+            Depends(build_context_with_filters())
+        ],
+):
+    serv_fact = build_service(repository_cls=TaskRepository,
+                              service_cls=TaskService,
+                              session=ctx.session,
+                              ctx=ctx)
+    return await serv_fact(ctx).get_workflow_notes(WorkflowNoteKind.LATEST_COMMENT)
+
+
+@route_task.get("/{task_id}/return-reasons", response_model=list[WorkflowNoteRead])
+async def get_return_reasons(
+        ctx: Annotated[
+            BaseContext[DateFilter],
+            Depends(build_context_with_filters())
+        ],
+):
+    serv_fact = build_service(repository_cls=TaskRepository,
+                              service_cls=TaskService,
+                              session=ctx.session,
+                              ctx=ctx)
+    return await serv_fact(ctx).get_workflow_notes(WorkflowNoteKind.RETURN_REASON)
 
 
 @route_task.get("/{task_id}/transactions", status_code=200, response_model=list[dict])
@@ -110,19 +139,18 @@ async def update_task_by_id(
     return await serv_fact.update_task(data=data)
 
 
-##TODO добавить на фронт коментарий статуса
-# @route_task.patch(
-#     "/update-task/{task_id}/latest-comment", status_code=200, response_model=TaskSchema
-# )
-# async def update_task_latest_comment(
-#         ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
-#         data: UpdateTaskCommentSchema,
-# ):
-#     serv_fact = build_service(repository_cls=TaskRepository,
-#                               service_cls=TaskService,
-#                               session=ctx.session,
-#                               ctx=ctx)
-#     return await serv_fact.update_task_comment(data=data)
+@route_task.patch(
+    "/update-task/{task_id}/latest-comment", status_code=200, response_model=TaskSchema
+)
+async def update_task_latest_comment(
+        ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+        data: UpdateTaskCommentSchema,
+):
+    serv_fact = build_service(repository_cls=TaskRepository,
+                              service_cls=TaskService,
+                              session=ctx.session,
+                              ctx=ctx)
+    return await serv_fact.update_task_comment(data=data)
 
 
 @route_task.patch(

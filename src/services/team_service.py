@@ -1,14 +1,30 @@
-from src.logger.logger import logger
-from src.models.model_team import TeamMember, Team
-from src.scheme.schemas_admin import AdminTeamCrateSchema
-from src.scheme.schemas_team import TeamRole, AddTeamMemberSchema, UpdateTeamMemberRoleSchema
+from src.database.team_config import DEFAULT_FLAGS, WORKFLOW_NOTES
 from src.exceptions import exceptions as c_exp
+from src.logger.logger import logger
+from src.models.model_team import Team, TeamConfig, TeamMember
+from src.scheme.schemas_admin import AdminTeamCrateSchema
+from src.scheme.schemas_team import (
+    AddTeamMemberSchema,
+    TeamConfigRead,
+    TeamConfigUpdate,
+    TeamRole,
+    UpdateTeamMemberRoleSchema,
+)
 
 
 class TeamService:
     def __init__(self, repo, context=None):
         self.repo = repo
         self.ctx = context
+
+    async def resolve_config(self, team_id: int, *, lock=False) -> TeamConfigRead:
+        server = DEFAULT_FLAGS.copy()
+        local = {}
+        for scope, name, enabled in await self.repo.read_flags(team_id, lock=lock):
+            target = server if scope is None else local
+            target[name] = enabled
+        flags = sorted(name for name, enabled in server.items() if enabled and local.get(name, True))
+        return TeamConfigRead(team_id=team_id, flags=flags, comments_enabled=WORKFLOW_NOTES in flags)
 
     async def get_team(self):
         """
@@ -22,7 +38,9 @@ class TeamService:
 
         team_id = self.ctx.scope.team_id
 
-        await self.ctx.require_admin_or_team_role_or_executor(team_role={TeamRole.manager, TeamRole.employee})
+        await self.ctx.require_admin_or_team_role_or_executor(
+            team_role={TeamRole.manager, TeamRole.employee}
+        )
         result = await self.repo.get(team_id=team_id)
         if not result:
             logger.warning(f"Team no found with ID: {team_id}")
@@ -49,7 +67,9 @@ class TeamService:
 
         team_id = self.ctx.scope.team_id
 
-        await self.ctx.require_admin_or_team_role_or_executor(team_role={TeamRole.manager, TeamRole.employee})
+        await self.ctx.require_admin_or_team_role_or_executor(
+            team_role={TeamRole.manager, TeamRole.employee}
+        )
         result = await self.repo.get_members(team_id=team_id)
         if not result:
             logger.warning(f"Team no found with ID: {team_id}")
@@ -77,22 +97,14 @@ class TeamService:
         existing = await self.repo.get_member(user_id=user.id, team_id=team.id)
 
         if existing:
-            logger.warning(
-                f"User already in team: user_id={user.id}, team_id={team.id}"
-            )
+            logger.warning(f"User already in team: user_id={user.id}, team_id={team.id}")
             raise c_exp.TeamMemberAlreadyExistsError()
 
-        member = TeamMember(
-                user_id=user.id,
-                team_id=team.id,
-                role=TeamRole.employee
-            )
+        member = TeamMember(user_id=user.id, team_id=team.id, role=TeamRole.employee)
 
         return await self.repo.add_member(member=member)
 
-    async def add_members_team(
-            self, data: AddTeamMemberSchema
-    ):
+    async def add_members_team(self, data: AddTeamMemberSchema):
         """
         Adds a user to a team.
 
@@ -107,21 +119,15 @@ class TeamService:
         if not permission.is_admin and data.role != TeamRole.employee:
             raise c_exp.PermissionDeniedError()
 
-        logger.debug(
-            f"Adding member: team_id={team_id}, user_id={data.user_id}"
-        )
+        logger.debug(f"Adding member: team_id={team_id}, user_id={data.user_id}")
 
         existing = await self.repo.get_member(user_id=data.user_id, team_id=team_id)
 
         if existing:
-            logger.warning(
-                f"User already in team: user_id={data.user_id}, team_id={team_id}"
-            )
+            logger.warning(f"User already in team: user_id={data.user_id}, team_id={team_id}")
             raise c_exp.TeamMemberAlreadyExistsError()
 
-        member = TeamMember(
-            user_id=data.user_id, team_id=team_id, role=data.role
-        )
+        member = TeamMember(user_id=data.user_id, team_id=team_id, role=data.role)
 
         return await self.repo.add_member(member=member)
 
@@ -172,10 +178,7 @@ class TeamService:
         current_user_id = self.ctx.current_user.id
 
         if current_user_id == user_id:
-            logger.warning(
-                f"Self-removal attempt blocked: user_id={user_id}, "
-                f"team_id={team_id}"
-            )
+            logger.warning(f"Self-removal attempt blocked: user_id={user_id}, team_id={team_id}")
             raise c_exp.SelfRemovalError()
 
         await self.ctx.require_admin_or_team_role_or_executor()
@@ -191,20 +194,34 @@ class TeamService:
             raise c_exp.TeamMemberNotFoundError()
 
         if await self.repo.has_member_tasks(
-                team_id=team_id,
-                user_id=user_id,
+            team_id=team_id,
+            user_id=user_id,
         ):
             logger.warning(
-                f"Member removal blocked due to related tasks: "
-                f"team_id={team_id}, user_id={user_id}"
+                f"Member removal blocked due to related tasks: team_id={team_id}, user_id={user_id}"
             )
-            raise c_exp.TaskStatusError(
-                "Member has assigned or closed tasks"
-            )
+            raise c_exp.TaskStatusError("Member has assigned or closed tasks")
 
         await self.repo.delete_member(member=member)
 
-        logger.info(
-            f"Team member deleted: "
-            f"team_id={team_id}, user_id={user_id}"
+        logger.info(f"Team member deleted: team_id={team_id}, user_id={user_id}")
+
+    async def get_config(self) -> TeamConfigRead:
+        await self.ctx.require_admin_or_team_role_or_executor(
+            team_role={TeamRole.manager, TeamRole.employee}
         )
+        team_id = self.ctx.scope.team_id
+        return await self.resolve_config(team_id=team_id)
+
+    async def update_config(self, data: TeamConfigUpdate) -> TeamConfigRead:
+        permission = await self.ctx.require_admin_or_team_role_or_executor()
+        if not permission.is_admin:
+            raise c_exp.PermissionDeniedError()
+        team_id = self.ctx.scope.team_id
+        await self.repo.lock_team(team_id)
+        config = await self.repo.get_config(team_id)
+        if config is None:
+            config = TeamConfig(team_id=team_id, name=WORKFLOW_NOTES)
+        config.enabled = data.comments_enabled
+        await self.repo.save_config(config)
+        return await self.resolve_config(team_id=team_id)

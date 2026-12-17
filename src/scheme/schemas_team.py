@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 
 class TeamRole(str, Enum):
@@ -55,3 +55,17 @@ class TeamResponseSchema(BaseModel):
     members: list[TeamMemberResponseSchema]
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class TeamConfigRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    team_id: int
+    flags: list[str]
+    comments_enabled: bool
+
+
+class TeamConfigUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    comments_enabled: StrictBool

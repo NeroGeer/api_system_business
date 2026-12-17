@@ -1,12 +1,16 @@
 from datetime import UTC, date, datetime
 
 from sqlalchemy import and_, exists, func, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, raiseload
 
-from src.models.model_tasks import (
-    Task, TaskStageEvent, TeamTaskStage, TeamStageTransition,
-)
 from src.database.database import SessionDep
+from src.models.model_tasks import (
+    Task,
+    TaskStageEvent,
+    TaskWorkflowNote,
+    TeamStageTransition,
+    TeamTaskStage,
+)
 from src.models.model_team import Team, TeamMember
 
 
@@ -15,8 +19,30 @@ class TaskRepository:
         self.session = session
 
     async def lock_team(self, team_id: int) -> None:
-        await self.session.execute(
-            select(Team.id).where(Team.id == team_id).with_for_update()
+        await self.session.execute(select(Team.id).where(Team.id == team_id).with_for_update())
+
+    def append_notes(self, task_id, user_id, entries):
+        self.session.add_all(
+            TaskWorkflowNote(task_id=task_id, user_id=user_id, kind=kind, text=value)
+            for kind, value in entries
+        )
+
+    async def recent_notes(self, task_id, kind):
+        stmt = (
+            select(TaskWorkflowNote)
+            .where(TaskWorkflowNote.task_id == task_id, TaskWorkflowNote.kind == kind)
+            .order_by(TaskWorkflowNote.created_at.desc(), TaskWorkflowNote.id.desc())
+            .limit(3)
+        )
+        return list(await self.session.scalars(stmt))
+
+    async def active_task_exists(self, team_id, task_id):
+        return await self.session.scalar(
+            select(
+                exists().where(
+                    Task.team_id == team_id, Task.id == task_id, Task.deleted_at.is_(None)
+                )
+            )
         )
 
     async def get_stage_history(self, task_id: int) -> list[dict]:
@@ -37,9 +63,18 @@ class TaskRepository:
             team_id: int,
     ) -> bool:
 
-        return await self.session.scalar(select(
-            exists().where(TeamMember.user_id == user_id, TeamMember.team_id == team_id)
-        ))
+        return await self.session.scalar(
+            select(exists().where(TeamMember.user_id == user_id, TeamMember.team_id == team_id))
+        )
+
+    @staticmethod
+    def _task_query():
+        # TaskSchema needs neither the conversation nor the executor’s other relations.
+        return select(Task).options(
+            raiseload("*"),
+            joinedload(Task.stage),
+            joinedload(Task.executor),
+        )
 
     async def get(
             self,
@@ -48,11 +83,7 @@ class TaskRepository:
             start_dt: date | None = None,
             end_dt: date | None = None,
     ):
-        stmt = (
-            select(Task)
-            .options(selectinload(Task.stage), selectinload(Task.executor))
-            .where(Task.team_id == team_id, Task.deleted_at.is_(None))
-        )
+        stmt = self._task_query().where(Task.team_id == team_id, Task.deleted_at.is_(None))
 
         if start_dt is not None and end_dt is not None:
             stmt = stmt.where(and_(Task.deadline >= start_dt, Task.deadline < end_dt))
@@ -60,6 +91,7 @@ class TaskRepository:
         if executor_user_id is not None:
             stmt = stmt.where(Task.executor_user_id == executor_user_id)
 
+        stmt = stmt.order_by(Task.change_stage_at.desc(), Task.id.desc())
         result = await self.session.execute(stmt)
 
         return result.scalars().all()
@@ -67,11 +99,12 @@ class TaskRepository:
     async def get_task_id(self, task_id: int, team_id: int) -> Task | None:
 
         return await self.session.scalar(
-            select(Task)
-            .options(selectinload(Task.stage), selectinload(Task.executor))
+            self._task_query()
             .execution_options(populate_existing=True)
             .where(
-                Task.id == task_id, Task.team_id == team_id, Task.deleted_at.is_(None),
+                Task.id == task_id,
+                Task.team_id == team_id,
+                Task.deleted_at.is_(None),
             )
         )
 

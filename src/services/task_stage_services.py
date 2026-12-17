@@ -6,7 +6,7 @@ from src.scheme.schemas_team import TeamRole
 from src.models.model_tasks import TeamTaskStage
 from src.scheme.schemas_task_stage import (
     StageCreate, StageSchemaRead, StageSchema, BoardRead, TransitionsConfigRead, UpdateStageRename,
-    StageType, TransitionItem, TransitionReplaceRequest,
+    StageType, TransitionItem, TransitionReplaceRequest, StageMove, StageOrderRequest,
 )
 from src.database.database import RedisStageService
 
@@ -67,8 +67,7 @@ class StageManagementService:
         )
         team_id = self.ctx.scope.team_id
 
-        result = await self.repo.get(team_id)
-        stages = result.scalars().all()
+        stages = await self.repo.get(team_id)
         if not stages:
             logger.warning(f"Team no found with ID: {team_id}")
             raise c_exp.TeamNotFoundError()
@@ -107,8 +106,7 @@ class StageManagementService:
                 logger.warning(f"Team no found with ID: {team_id}")
                 raise c_exp.TeamNotFoundError()
 
-            stages_result = await self.repo.get(team_id)
-            stages = stages_result.scalars().all()
+            stages = await self.repo.get(team_id)
             if not stages:
                 logger.warning("Stage not found")
                 raise c_exp.StageNotFoundError()
@@ -139,15 +137,14 @@ class StageManagementService:
             logger.info("Stage created: stage_id=%s", saved.id)
             return saved
 
-    async def move_middle_stage(self, data) -> StageSchema:
+    async def move_middle_stage(self, data: StageMove) -> StageSchema:
         team_id = self.ctx.scope.team_id
         await self.ctx.require_admin_or_team_role_or_executor()
 
         if not await self.repo.check_team(team_id):
             raise c_exp.TeamNotFoundError()
 
-        stages_result = await self.repo.get(team_id)
-        stages = stages_result.scalars().all()
+        stages = await self.repo.get(team_id)
         self.validate_structure(stages)
 
         stage = next((s for s in stages if s.id == self.ctx.scope.stage_id), None)
@@ -161,6 +158,40 @@ class StageManagementService:
 
         await self.repo.move_middle(team_id, stage.id, stage.position, data.position)
         return await self.get_stages_by_team_id()
+
+    async def replace_stage_order(self, data: StageOrderRequest) -> StageSchema:
+        team_id = self.ctx.scope.team_id
+        await self.ctx.require_admin_or_team_role_or_executor()
+        if not await self.repo.check_team(team_id):
+            raise c_exp.TeamNotFoundError()
+
+        stages = await self.repo.get(team_id)
+        self.validate_structure(stages)
+        current = [stage.id for stage in stages]
+        desired = data.stage_ids
+
+        if current == desired:
+            return StageSchema(team_id=team_id, stages=[
+                StageSchemaRead.model_validate(stage) for stage in stages
+            ])
+
+        if data.expected_stage_ids != current:
+            raise c_exp.StageOrderConflictError()
+
+        if set(desired) != set(current):
+            raise c_exp.InvalidStageOperationError("Include every active team stage exactly once")
+        if desired[0] != current[0] or desired[-1] != current[-1]:
+            raise c_exp.InvalidStageOperationError("OPEN must be first and END last")
+
+        positions = {
+            stage_id: position
+            for position, stage_id in enumerate(desired)
+            if stage_id != current[position]
+        }
+        reordered = await self.repo.replace_order(team_id, positions)
+        return StageSchema(team_id=team_id, stages=[
+            StageSchemaRead.model_validate(stage) for stage in reordered
+        ])
 
     async def update_name_stage(
             self, data: UpdateStageRename
@@ -246,8 +277,7 @@ class StageManagementService:
         team_id = self.ctx.scope.team_id
         privileged = permission.is_admin or permission.is_manager
 
-        stages_result = await self.repo.get(team_id)
-        stages = stages_result.scalars().all()
+        stages = await self.repo.get(team_id)
         redis = RedisStageService(self.ctx.redis)
 
         async def loader() -> list[dict]:
@@ -278,7 +308,7 @@ class StageManagementService:
         if not await self.repo.check_team(team_id):
             raise c_exp.TeamNotFoundError()
         items = TransitionReplaceRequest(transitions=list(transitions)).transitions
-        stages = (await self.repo.get(team_id)).scalars().all()
+        stages = await self.repo.get(team_id)
         valid_ids = {stage.id for stage in stages}
         end_ids = {stage.id for stage in stages if stage.stage_type == StageType.END}
         normalized = []

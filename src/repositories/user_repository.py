@@ -3,6 +3,7 @@ from sqlalchemy import and_, exists, or_, select
 from src.logger.logger import logger
 from src.database.database import SessionDep
 from src.models.model_user import User, Role
+from src.models.model_tasks import Task
 
 
 class UserRepository:

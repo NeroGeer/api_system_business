@@ -3,7 +3,11 @@ from src.admin.view_admin_panel.meeting_class_admin import (
     MeetingParticipantAdmin,
 )
 from src.admin.view_admin_panel.task_class_admin import TaskAdmin, TaskCommentAdmin
-from src.admin.view_admin_panel.team_class_admin import TeamAdmin, TeamMemberAdmin
+from src.admin.view_admin_panel.team_class_admin import (
+    TeamAdmin,
+    TeamConfigAdmin,
+    TeamMemberAdmin,
+)
 from src.admin.view_admin_panel.user_class_admin import (
     PermissionAdmin,
     RoleAdmin,
@@ -18,6 +22,7 @@ def setup_admin(admin):
 
     admin.add_view(TeamAdmin)
     admin.add_view(TeamMemberAdmin)
+    admin.add_view(TeamConfigAdmin)
 
     admin.add_view(MeetingAdmin)
     admin.add_view(MeetingParticipantAdmin)

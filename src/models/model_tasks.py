@@ -1,14 +1,27 @@
 from datetime import UTC, datetime
-from typing import List
+from typing import TYPE_CHECKING, List
 
-from sqlalchemy import (DateTime, ForeignKey, String, Enum as SAEnum,
-                        func, Index, text, UniqueConstraint,
-                        CheckConstraint, ForeignKeyConstraint, )
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.models.model_base import Base
+from src.scheme.schemas_task import WorkflowNoteKind
 from src.scheme.schemas_task_stage import StageType
+
+if TYPE_CHECKING:
+    from src.models.model_user import User
 
 
 class Task(Base):
@@ -74,12 +87,13 @@ class Task(Base):
         lazy="joined",
     )
 
-    ##TODO добавить на фронт коментарий статуса
-    # latest_comment: Mapped[str | None] = mapped_column(
-    #     String(2000), nullable=True, default="", server_default=text("''")
-    # )
-    ##TODO добавить на фронт коментарий отката статуса
-    # return_reason: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    workflow_notes: Mapped[list["TaskWorkflowNote"]] = relationship(
+        back_populates="task",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="raise",
+    )
+
     last_executor_user_id: Mapped[int | None] = mapped_column(nullable=True)
     title: Mapped[str] = mapped_column(String, nullable=False)
     description: Mapped[str] = mapped_column(String, nullable=False)
@@ -115,6 +129,13 @@ class Task(Base):
     )
 
     __table_args__ = (
+        Index(
+            "ix_tasks_team_change_stage_at_id",
+            "team_id",
+            "change_stage_at",
+            "id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
         ForeignKeyConstraint(
             ["team_id", "stage_id"],
             ["team_task_stages.team_id", "team_task_stages.id"],
@@ -324,6 +345,42 @@ class TaskComment(Base):
 
     def __repr__(self):
         return f"TaskComment({self.id}) text={self.text[:30]}"
+
+
+class TaskWorkflowNote(Base):
+    """Short operational note; independent of the task conversation."""
+
+    __tablename__ = "task_workflow_notes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    kind: Mapped[WorkflowNoteKind] = mapped_column(
+        SAEnum(
+            WorkflowNoteKind,
+            native_enum=False,
+            create_constraint=True,
+            name="workflow_note_kind",
+            values_callable=lambda enum: [item.value for item in enum],
+        ),
+        nullable=False,
+    )
+    text: Mapped[str] = mapped_column(String(2000), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )
+
+    task: Mapped["Task"] = relationship(
+        back_populates="workflow_notes",
+        lazy="raise",
+    )
+
+    __table_args__ = (
+        CheckConstraint("length(trim(text)) > 0", name="workflow_note_text_not_empty"),
+        Index("ix_workflow_notes_task_kind_created", "task_id", "kind", "created_at", "id"),
+    )
 
 
 class TaskStageEvent(Base):

@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from enum import Enum
+from typing import Annotated
 
 
 class StageType(str, Enum):
@@ -48,6 +49,19 @@ class StageCreate(BaseModel):
 class StageMove(BaseModel):
     model_config = ConfigDict(extra="forbid")
     position: int = Field(ge=1, strict=True)
+
+
+class StageOrderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_stage_ids: list[Annotated[int, Field(gt=0, strict=True)]] = Field(min_length=2)
+    stage_ids: list[Annotated[int, Field(gt=0, strict=True)]] = Field(min_length=2)
+
+    @field_validator("expected_stage_ids", "stage_ids")
+    @classmethod
+    def validate_unique_ids(cls, values: list[int]) -> list[int]:
+        if len(set(values)) != len(values):
+            raise ValueError("Stage IDs must be unique")
+        return values
 
 
 class UpdateStageRename(BaseModel):

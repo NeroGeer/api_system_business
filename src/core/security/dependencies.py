@@ -2,13 +2,13 @@ from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import lazyload, selectinload
 
-from src.exceptions import exceptions as c_exp
 from src.database.config import settings
 from src.database.database import SessionDep
+from src.exceptions import exceptions as c_exp
 from src.logger.logger import logger
-from src.models.model_user import User, Role
+from src.models.model_user import Role, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/users/login")
 
@@ -76,6 +76,8 @@ async def get_user_by_id(session: SessionDep, user_id: int) -> User | None:
     stmt = (
         select(User)
         .options(
+            lazyload(User.created_meetings),
+            lazyload(User.meeting_participations),
             selectinload(User.roles)
             .selectinload(Role.permissions)
         )

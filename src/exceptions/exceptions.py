@@ -29,6 +29,16 @@ class FilterContextError(AppError):
     detail = "task_id is required when check_executor=True"
 
 
+class WorkflowNotesDisabledError(AppError):
+    status_code = 409
+    detail = "Workflow notes are disabled for this team"
+
+
+class StageOrderConflictError(AppError):
+    status_code = 409
+    detail = "Stage order changed; refresh the board"
+
+
 class UserAlreadyExistsError(AppError):
     status_code = 409
     detail = "Email already registered"

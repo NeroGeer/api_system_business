@@ -60,21 +60,6 @@ async def get_meeting_by_id(
     return await serv_fact.get_meetings_or_meeting_by_id()
 
 
-
-@route_meeting.put("/{meeting_id}", status_code=200, response_model=MeetingOutSchema)
-async def update_meeting_by_id(
-        ctx: Annotated[
-            BaseContext,
-            Depends(build_context_with_filters())
-        ],
-        data: MeetingUpdateSchema,
-):
-    serv_fact = build_service(repository_cls=MeetingRepository,
-                              service_cls=MeetingService,
-                              session=ctx.session, ctx=ctx)
-    return await serv_fact.update_meeting(data=data)
-
-
 @route_meeting.put("/{meeting_id}", status_code=200, response_model=MeetingOutSchema)
 async def update_meeting_by_id(
         ctx: Annotated[

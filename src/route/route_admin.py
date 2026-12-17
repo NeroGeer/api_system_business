@@ -10,6 +10,7 @@ from src.scheme.schemas_admin import (
     AdminTeamCrateSchema,
     OutAdminTeamCrateSchema,
 )
+from src.scheme.schemas_team import TeamConfigRead, TeamConfigUpdate
 
 route_admin = APIRouter(
     prefix="/api/admin",
@@ -38,3 +39,18 @@ async def admin_panel_create_team(
     result = await serv_fact.create_team(data=data)
 
     return result
+
+
+@route_admin.get("/{team_id}/config", response_model=TeamConfigRead)
+async def get_team_config(ctx: Annotated[BaseContext, Depends(build_context_with_filters())]):
+    serv_fact = build_service(repository_cls=TeamRepository, service_cls=TeamService,
+                              session=ctx.session, ctx=ctx)
+    return await serv_fact(ctx).get_config()
+
+
+@route_admin.patch("/{team_id}/config", response_model=TeamConfigRead)
+async def update_team_config(ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+                             data: TeamConfigUpdate):
+    serv_fact = build_service(repository_cls=TeamRepository, service_cls=TeamService,
+                              session=ctx.session, ctx=ctx)
+    return await serv_fact(ctx).update_config(data)

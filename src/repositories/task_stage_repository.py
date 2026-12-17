@@ -1,8 +1,8 @@
-from sqlalchemy import func, select, update, delete, case
+from sqlalchemy import func, select, update, delete, case, or_
 from datetime import datetime, UTC
 
 from src.models.model_tasks import Task, TeamTaskStage, TeamStageTransition
-from src.models.model_team import Team
+from src.models.model_team import Team, TeamConfig
 from src.database.database import SessionDep
 
 
@@ -37,6 +37,21 @@ class StageRepository:
             )
         await self.session.commit()
 
+    async def replace_order(self, team_id: int, positions: dict[int, int]):
+        await self.session.execute(
+            update(TeamTaskStage)
+            .where(
+                TeamTaskStage.team_id == team_id,
+                TeamTaskStage.deleted_at.is_(None),
+                TeamTaskStage.id.in_(positions),
+            )
+            .values(position=case(positions, value=TeamTaskStage.id))
+            .execution_options(synchronize_session="fetch")
+        )
+        stages = (await self.get(team_id)).scalars().all()
+        await self.session.commit()
+        return stages
+
     async def get(self, team_id: int):
         result = await self.session.execute(
             select(TeamTaskStage)
@@ -45,7 +60,7 @@ class StageRepository:
                 TeamTaskStage.deleted_at.is_(None))
             .order_by(TeamTaskStage.position.asc())
         )
-        return result
+        return result.scalars().all()
 
     async def get_stage_id(
         self, team_id: int, stage_id: int
@@ -131,7 +146,7 @@ class StageRepository:
         )
         stage.position = max_position + 1
         stage.deleted_at = datetime.now(UTC)
-        await self.session.commit()
+        await self.session.flush()
 
     async def delete_stage_transitions(self, team_id: int, stage_id: int) -> None:
         await self.session.execute(
@@ -176,3 +191,14 @@ class StageRepository:
         await self.session.commit()
 
         return await self.get_list_transitions(team_id)
+
+    async def read_flags(self, team_id: int, *, lock=False):
+        stmt = (
+            select(TeamConfig.team_id, TeamConfig.name, TeamConfig.enabled)
+            .where(or_(TeamConfig.team_id.is_(None), TeamConfig.team_id == team_id))
+            .order_by(TeamConfig.id)
+        )
+        if lock:
+            stmt = stmt.with_for_update(read=True)
+        result = await self.session.execute(stmt)
+        return result.all()

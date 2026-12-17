@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, List
 
-from sqlalchemy import Enum, ForeignKey, String, UniqueConstraint
+from sqlalchemy import Enum, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.models.model_base import Base
@@ -37,6 +37,13 @@ class Team(Base):
     name: Mapped[str] = mapped_column(String, nullable=False, unique=True, index=True)
     invite_code: Mapped[str] = mapped_column(
         String, unique=True, index=True, nullable=False
+    )
+
+    team_config: Mapped[list["TeamConfig"]] = relationship(
+        back_populates="team",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="raise",
     )
 
     members: Mapped[List["TeamMember"]] = relationship(
@@ -94,3 +101,24 @@ class TeamMember(Base):
 
     def __repr__(self):
         return f"Email user - {self.user.email}  Team name - ({self.team.name})"
+
+
+class TeamConfig(Base):
+    """NULL team_id identifies a server-wide feature switch."""
+
+    __tablename__ = "team_configs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    enabled: Mapped[bool] = mapped_column(nullable=False)
+
+    team: Mapped["Team"] = relationship(
+        back_populates="team_config",
+        lazy="raise",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("team_id", "name", name="uq_team_config_flag"),
+        Index("uq_server_flag", "name", unique=True, postgresql_where=text("team_id IS NULL")),
+    )

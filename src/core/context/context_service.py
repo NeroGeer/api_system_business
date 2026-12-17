@@ -50,4 +50,6 @@ class ContextService:
         return team_role if team_role in required_roles else None
 
     async def check_executor(self, task_id: int, team_id: int, user_id: int) -> bool:
-        return bool(await self.repo.check_executor(user_id=user_id, team_id=team_id, task_id=task_id))
+        return bool(
+            await self.repo.check_executor(user_id=user_id, team_id=team_id, task_id=task_id)
+        )

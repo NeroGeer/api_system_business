@@ -9,6 +9,7 @@ from src.scheme.schemas_task_stage import (
     StageSchemaRead,
     StageCreate,
     StageMove,
+    StageOrderRequest,
     UpdateStageRename,
     BoardRead,
     TransitionsConfigRead,
@@ -120,6 +121,18 @@ async def delete_stage_by_id(
                               session=ctx.session,
                               ctx=ctx)
     return await serv_fact.delete_middle_stage()
+
+
+@route_stage.put("/order", response_model=StageSchema)
+async def replace_stage_order(
+        ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+        data: StageOrderRequest,
+):
+    serv_fact = build_service(repository_cls=StageRepository,
+                              service_cls=StageManagementService,
+                              session=ctx.session,
+                              ctx=ctx)
+    return await serv_fact.replace_stage_order(data)
 
 
 @route_stage.put("/transitions", response_model=TransitionsConfigRead)

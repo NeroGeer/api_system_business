@@ -2,7 +2,8 @@ from fastapi import Request
 from sqladmin.authentication import AuthenticationBackend
 
 from src.core.security import hash_password as hsp
-from src.core.security.rbac import has_permission
+from src.core.security.rbac import has_permission, has_role
+from src.scheme.schemas_user import UserRole
 from src.database.database import async_session, settings
 from src.logger.logger import logger
 from src.core.security.dependencies import get_user_by_id
@@ -84,6 +85,8 @@ class AdminAuth(AuthenticationBackend):
                            f"no permission user_id={user_id}")
             return False
 
+        request.state.current_user = user
+        request.state.is_global_admin = has_role(user, {UserRole.admin})
         logger.info(f"[ADMIN AUTH] success user_id={user.id}")
 
         return True
