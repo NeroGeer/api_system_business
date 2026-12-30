@@ -72,8 +72,8 @@ async def test_bearer_logout_only_ends_one_session(ac, admin_auth):
     )
     ac.cookies.clear()
     ok(await ac.post("/api/v1/users/logout", headers=first))
-    assert (await ac.get("/api/users/me", headers=first)).status_code == 401
-    ok(await ac.get("/api/users/me", headers={"Authorization": "Bearer " + second["access_token"]}))
+    assert (await ac.get("/api/v1/users/me", headers=first)).status_code == 401
+    ok(await ac.get("/api/v1/users/me", headers={"Authorization": "Bearer " + second["access_token"]}))
 
 
 async def test_admin_password_update_revokes_api(ac, admin_auth, test_db_session):
@@ -81,14 +81,14 @@ async def test_admin_password_update_revokes_api(ac, admin_auth, test_db_session
     view = next(v for v in admin.views if isinstance(v, UserAdmin))
     await view.on_model_change({"hashed_password": "UpdatedSecret!88"}, user, False, None)
     await test_db_session.commit()
-    assert (await ac.get("/api/users/me", headers=admin_auth["headers"])).status_code == 401
-    assert (await ac.post("/api/jwt/refresh")).status_code == 401
+    assert (await ac.get("/api/v1/users/me", headers=admin_auth["headers"])).status_code == 401
+    assert (await ac.post("/api/v1/jwt/refresh")).status_code == 401
 
 
 async def test_secure_login_cookies(ac, monkeypatch):
     monkeypatch.setattr(settings.app, "cookie_secure", True)
     response = await ac.post(
-        "/api/users/login", data={"username": "admin@test.com", "password": "admin123"}
+        "/api/v1/users/login", data={"username": "admin@test.com", "password": "admin123"}
     )
     ok(response)
     cookies = response.headers.get_list("set-cookie")

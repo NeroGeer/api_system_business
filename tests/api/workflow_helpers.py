@@ -9,6 +9,7 @@ from jose import jwt
 from sqlalchemy import func, select
 
 from src.database.config import settings
+from src.database.insert_perm import insert_rbac_data
 from src.main import app
 from src.models.model_jwt import RefreshToken
 from src.models.model_tasks import TaskComment, TaskWorkflowNote
@@ -36,9 +37,12 @@ def ok(response, status=200):
 
 @pytest_asyncio.fixture
 async def workflow(database):
-    sessions, _ = database
+    sessions, engine = database
+    async with engine.begin() as conn:
+        await insert_rbac_data(conn)
     async with sessions() as session:
-        admin_role, user_role = Role(name="admin"), Role(name="user")
+        admin_role = await session.get(Role, 1)
+        user_role = await session.get(Role, settings.app.default_role_id)
         admin, manager, employee, other, outsider = [
             User(
                 email=f"{name}@example.test",
@@ -79,7 +83,7 @@ async def workflow(database):
         )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        base = f"/api/teams/{ids.team}"
+        base = f"/api/v1/teams/{ids.team}"
         admin_headers = headers(ids.admin)
         for name in ("Work", "Review", "Testing"):
             ok(

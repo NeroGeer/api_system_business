@@ -5,7 +5,7 @@ from httpx import AsyncClient
 @pytest.mark.asyncio
 async def test_get_current_user_invalid_token(admin_client):
     response = await admin_client.get(
-        "/api/users/me",
+        "/api/v1/users/me",
         headers={"Authorization": "Bearer invalid"}
     )
 
@@ -14,7 +14,7 @@ async def test_get_current_user_invalid_token(admin_client):
 
 @pytest.mark.asyncio
 async def test_get_current_user_no_token(anon_client):
-    response = await anon_client.get("/api/users/me")
+    response = await anon_client.get("/api/v1/users/me")
 
     assert response.status_code == 401
 
@@ -22,7 +22,7 @@ async def test_get_current_user_no_token(anon_client):
 @pytest.mark.asyncio
 async def test_get_current_user_success(admin_client: AsyncClient, admin_auth):
     response = await admin_client.get(
-        "/api/users/me",
+        "/api/v1/users/me",
         headers=admin_auth["headers"]
     )
 

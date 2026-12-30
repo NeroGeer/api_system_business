@@ -19,6 +19,21 @@ class TaskStatusError(AppError):
     detail = "Invalid status transition"
 
 
+class InvalidTaskCursorError(AppError):
+    status_code = 422
+    detail = "Invalid cursor or cursor does not match the selected column and filters"
+
+
+class TaskStageConflictError(AppError):
+    status_code = 409
+    detail = "Task changed stage. Reload the affected columns."
+
+
+class TaskCursorConflictError(AppError):
+    status_code = 409
+    detail = "Task positions have been rebalanced; reload the column"
+
+
 class StageNotEmpty(AppError):
     status_code = 422
     detail = "Stage not empty"

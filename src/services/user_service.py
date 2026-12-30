@@ -42,8 +42,7 @@ class UserService:
 
         return user
 
-    async def create_user(self, data: CreateUserScheme) -> User:
-        key = self.ctx.idmp_key if self.ctx.idmp_key else None
+    async def create_user(self, data: CreateUserScheme, key: str | None = None) -> User:
         if key:
             await claim(self.repo.session, key, ("register", data.email.casefold()))
         if await self.repo.get_by_email(data.email) is not None:

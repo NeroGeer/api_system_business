@@ -15,6 +15,9 @@ from src.core.security.throttle import AuthThrottle
 from src.database.database import SessionDep
 from src.repositories.refresh_token_repository import RefreshTokenRepo
 from src.repositories.team_repository import TeamRepository
+from src.repositories.task_repository import TaskRepository
+from src.services.task_service import TaskService
+from src.scheme.schemas_task import TaskSchema
 from src.repositories.user_repository import UserRepository
 from src.scheme.schemas_team import JoinedTeam
 from src.scheme.schemas_user import (
@@ -35,6 +38,13 @@ PostKey = Annotated[str | None, Header(alias="Idempotency-Key", min_length=1,
                                        max_length=128, pattern=r"\S", )]
 
 
+@route_user.get("/me/favorites", response_model=list[TaskSchema])
+async def my_favorites(ctx: Annotated[BaseContext, Depends(build_context_with_filters())]):
+    serv_fact = build_service(repository_cls=TaskRepository, service_cls=TaskService,
+                              session=ctx.session, ctx=ctx)
+    return await serv_fact.my_favorites()
+
+
 @route_user.get("/me", response_model=LoginUserScheme, status_code=200)
 async def get_user_me(ctx: Annotated[BaseContext, Depends(build_context_with_filters())]):
     serv_fact = build_service(repository_cls=UserRepository, service_cls=UserService,
@@ -42,10 +52,11 @@ async def get_user_me(ctx: Annotated[BaseContext, Depends(build_context_with_fil
     result = await serv_fact.profile()
     return result
 
+
 @route_user.post("/register", status_code=201, response_model=OutCreateUserScheme)
-async def create_user(data: CreateUserScheme, session: SessionDep):
+async def create_user(data: CreateUserScheme, session: SessionDep, idempotency_key: PostKey = None):
     serv_fact = build_service(repository_cls=UserRepository, service_cls=UserService, session=session)
-    return await serv_fact.create_user(data=data)
+    return await serv_fact.create_user(data=data, key=idempotency_key)
 
 
 @route_user.post("/login", status_code=200)

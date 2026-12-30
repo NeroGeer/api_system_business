@@ -77,8 +77,7 @@ class StageManagementService:
 
         page = self.ctx.pagination
         stages = await self.repo.get(
-            team_id=team_id, limit=page.limit, offset=page.offset,
-            search=page.search, stage_type=stage_type,
+            team_id=team_id, search=page.search, stage_type=stage_type,
         )
         return StageSchema(
             team_id=team_id,
@@ -297,7 +296,7 @@ class StageManagementService:
         team_id = self.ctx.scope.team_id
         rows = await self.repo.transition_page(
             team_id=team_id, privileged=permission.is_admin or permission.is_manager,
-            limit=page.limit, offset=page.offset, search=page.search, source=source, target=target,
+            search=page.search, source=source, target=target,
         )
         return TransitionsConfigRead(team_id=team_id, transitions=rows)
 
@@ -365,7 +364,8 @@ class StageManagementService:
             for start in range(len(stages) - 1):
                 if (start, start + 1) not in pairs:
                     raise c_exp.TaskStatusError(
-                        f"Missing primary transition {start} -> {start + 1}"
+                        f"Missing primary transition {stages[start].id} -> {stages[start + 1].id} "
+                        f"(positions {start} -> {start + 1})"
                     )
         result = await self.repo.get_transitions(team_id, normalized)
         await RedisStageService(self.ctx.redis).invalidate_team_transitions(team_id)

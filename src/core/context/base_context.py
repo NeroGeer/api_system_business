@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated, Generic, TypeVar, Type
+from typing import Annotated, Generic, TypeVar, Type, Literal
 
 from pydantic import BaseModel, Field
 from fastapi import Depends, Header, Query
@@ -23,6 +23,7 @@ class Scope(BaseModel):
     user_id: int | None = None
     comment_id: int | None = None
     meeting_id: int | None = None
+
 
 
 class Pagination(BaseModel):
@@ -77,6 +78,8 @@ class TaskFilter(BaseFilters):
     executor_user_id: int | None = Field(None, description='participant or executor user id')
     start_date: date | None = Field(None)
     end_date: date | None = Field(None)
+    favorites_first: Literal["personal", "team"] | None = None
+    cursor: str | None = Field(None, min_length=1, max_length=2048)
 
 
 class DateFilter(BaseFilters):

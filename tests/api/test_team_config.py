@@ -60,7 +60,7 @@ async def test_toggle_only_notes_not_chat(workflow):
     result = ok(await stage(w, task_id, w.stages[0]["id"]))
     assert "comments_enabled" not in result
     assert await count_notes(w, task_id) == 1
-    assert ok(await w.client.get(f"/api/teams/{w.ids.other_team}/config", headers=w.admin))[
+    assert ok(await w.client.get(f"/api/v1/teams/{w.ids.other_team}/config", headers=w.admin))[
         "comments_enabled"
     ]
     ok(await w.client.patch(config_path, headers=w.admin, json={"comments_enabled": True}))
@@ -124,7 +124,7 @@ async def test_sqladmin_team_switch(workflow, monkeypatch):
     new_team = await team_view.insert_model(
         request, {"name": "SQLAdmin team", "invite_code": str(uuid4())}
     )
-    base = f"/api/teams/{new_team.id}"
+    base = f"/api/v1/teams/{new_team.id}"
     assert ok(await w.client.get(f"{base}/config", headers=w.admin))["comments_enabled"]
     stages = ok(await w.client.get(f"{base}/stage", headers=w.admin))["stages"]
     assert [stage["type"] for stage in stages] == ["OPEN", "END"]
@@ -135,7 +135,6 @@ async def test_real_admin_form_toggles_flag(workflow, monkeypatch):
     from src.admin.view_admin_panel.team_class_admin import TeamConfigAdmin
     from src.core.security.hash_password import hash_password
     from src.main import admin
-    from src.models.model_user import Permission
 
     w = workflow
     view = next(item for item in admin.views if isinstance(item, TeamConfigAdmin))
@@ -143,10 +142,10 @@ async def test_real_admin_form_toggles_flag(workflow, monkeypatch):
     monkeypatch.setattr(view, "session_maker", w.sessions)
     password = "test-only-form-password"
     async with w.sessions() as session:
-        flag_id = await session.scalar(select(TeamConfig.id).where(TeamConfig.team_id.is_(None)))
+        flag_id = await session.scalar(select(TeamConfig.id).where(TeamConfig.team_id.is_(None), TeamConfig.name == "task.workflow_notes"))
         user = await session.get(User, w.ids.admin)
         user.hashed_password = hash_password(password)
-        user.roles[0].permissions.append(Permission(name="admin.panel.access"))
+        assert "admin.panel.access" in {p.name for p in user.roles[0].permissions}
         await session.commit()
         email = user.email
 
@@ -162,7 +161,7 @@ async def test_real_admin_form_toggles_flag(workflow, monkeypatch):
     assert not ok(await w.client.get(f"{w.base}/config", headers=w.admin))["comments_enabled"]
 
     assert (
-        ok(await w.client.get(f"/api/teams/{w.ids.other_team}/config", headers=w.admin))["flags"]
+        ok(await w.client.get(f"/api/v1/teams/{w.ids.other_team}/config", headers=w.admin))["flags"]
         == []
     )
     assert (
@@ -226,8 +225,8 @@ async def test_local_disable_survives_server_toggle(workflow, database):
     for enabled in (False, True):
         async with engine.begin() as conn:
             await conn.execute(
-                update(TeamConfig).where(TeamConfig.team_id.is_(None)).values(enabled=enabled)
+                update(TeamConfig).where(TeamConfig.team_id.is_(None), TeamConfig.name == "task.workflow_notes").values(enabled=enabled)
             )
         assert not ok(await w.client.get(url, headers=w.employee))["flags"]
-    other = ok(await w.client.get(f"/api/teams/{w.ids.other_team}/config", headers=w.admin))
+    other = ok(await w.client.get(f"/api/v1/teams/{w.ids.other_team}/config", headers=w.admin))
     assert other["flags"] == ["task.workflow_notes"]

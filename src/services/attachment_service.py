@@ -22,7 +22,7 @@ class AttachmentService:
         task_id = self.ctx.scope.task_id
         tasks_repo = TaskRepository(self.ctx.session)
         if check_executor:
-            await tasks_repo.lock_team(team_id=team_id)
+            await tasks_repo.task_stage_id(team_id, task_id, lock=True)
         permission = await self.ctx.require_admin_or_team_role_or_executor(
             team_role={TeamRole.employee, TeamRole.manager}, check_executor=check_executor
         )

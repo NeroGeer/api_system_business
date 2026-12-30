@@ -22,7 +22,7 @@ class ActivityService:
             raise c_exp.TaskNotFoundError()
         return await self.repo.recent(
             team_id=team_id,
-            limit=page.limit,
+            limit=page.limit, offset=page.offset,
             search=page.search,
             author_id=author_id,
             task_id=task_id,
@@ -37,7 +37,7 @@ class ActivityService:
 
         return await self.repo.recent(
             team_id=team_id,
-            limit=page.limit,
+            limit=page.limit, offset=page.offset,
             search=page.search,
             author_id=author_id,
             recipient_id=self.ctx.current_user.id,
@@ -49,7 +49,7 @@ class ActivityService:
         await self.ctx.require_admin_or_team_role_or_executor()
 
         return await self.repo.recent(
-            team_id=team_id, limit=page.limit, search=page.search, author_id=author_id
+            team_id=team_id, limit=page.limit, offset=page.offset, search=page.search, author_id=author_id
         )
 
     async def workload(self, data: WorkloadData):

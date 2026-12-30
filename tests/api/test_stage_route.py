@@ -2,7 +2,7 @@ from httpx import AsyncClient
 
 
 async def test_stage_crud_and_config_contract(admin_client: AsyncClient, team):
-    base = f"/api/teams/{team['id']}/stage"
+    base = f"/api/v1/teams/{team['id']}/stage"
 
     response = await admin_client.get(base)
     assert response.status_code == 200, response.text
@@ -57,7 +57,7 @@ async def test_stage_crud_and_config_contract(admin_client: AsyncClient, team):
 
 
 async def test_stage_rejects_position_after_end(admin_client: AsyncClient, team):
-    base = f"/api/teams/{team['id']}/stage"
+    base = f"/api/v1/teams/{team['id']}/stage"
     response = await admin_client.post(
         f"{base}/create-stage", json={"name": "Invalid", "position": 99}
     )
@@ -65,7 +65,7 @@ async def test_stage_rejects_position_after_end(admin_client: AsyncClient, team)
 
 
 async def test_transition_rejects_self_transition(admin_client: AsyncClient, team):
-    base = f"/api/teams/{team['id']}/stage"
+    base = f"/api/v1/teams/{team['id']}/stage"
     stages = (await admin_client.get(base)).json()["stages"]
     response = await admin_client.put(
         f"{base}/transitions",

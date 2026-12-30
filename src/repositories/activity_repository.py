@@ -20,7 +20,7 @@ class ActivityRepository:
             )
         )
 
-    async def recent(self, team_id, limit, *, task_id=None, recipient_id=None, search=None, author_id=None):
+    async def recent(self, team_id, limit, *, offset=0, task_id=None, recipient_id=None, search=None, author_id=None):
         stmt = select(Activity).where(Activity.team_id == team_id)
         if search:
             stmt = stmt.where(Activity.action.icontains(search, autoescape=True))
@@ -30,7 +30,7 @@ class ActivityRepository:
             stmt = stmt.where(Activity.task_id == task_id)
         if recipient_id is not None:
             stmt = stmt.where(Activity.recipient_id == recipient_id)
-        return (await self.session.scalars(stmt.order_by(Activity.id.desc()).limit(limit))).all()
+        return (await self.session.scalars(stmt.order_by(Activity.id.desc()).limit(limit).offset(offset))).all()
 
     async def workload(self, team_id, limit, offset, search, executor_user_id, overdue_deadline):
         stmt = (

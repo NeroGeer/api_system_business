@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from src.models.model_activity import Activity
 from src.models.model_tasks import Task, TaskAttachment, TaskComment, TaskStageEvent, TaskWorkflowNote
+from src.utils.task_position import RANK_STEP
 
 
 ACTIONS = ("Проверить сценарий", "Описать требования", "Согласовать изменения",
@@ -101,6 +102,10 @@ async def seed_tasks(conn, project, team, members, stages, now):
     for stage, count in zip(stages, project.counts, strict=True):
         numbers = range(total + 1, total + count + 1)
         rows = [task_row(project, team, members, stage, now, n) for n in numbers]
+        # Match the previous newest-first order, breaking timestamp ties by
+        # insertion order (the generated primary keys will follow that order).
+        for rank, i in enumerate(sorted(range(len(rows)), key=lambda i: (rows[i]["change_stage_at"], i), reverse=True), 1):
+            rows[i]["relative_position"] = rank * RANK_STEP
         ids = (await conn.scalars(insert, rows)).all()
         batch = defaultdict(list)
         for task_id, row, n in zip(ids, rows, numbers, strict=True):

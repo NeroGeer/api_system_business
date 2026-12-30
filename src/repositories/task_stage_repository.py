@@ -22,8 +22,12 @@ class StageRepository:
 
     async def check_team(self, team_id: int):
         result = await self.session.execute(
-            select(Team.id).where(Team.id == team_id).with_for_update()
+            select(Team.id).where(Team.id == team_id)
         )
+        # A workflow edit affects all active columns. Coordinate with card moves.
+        await self.session.execute(select(TeamTaskStage.id).where(
+            TeamTaskStage.team_id == team_id, TeamTaskStage.deleted_at.is_(None)
+        ).order_by(TeamTaskStage.id).with_for_update(key_share=True))
         return result.scalar_one_or_none()
 
     async def replace_order(self, team_id: int, current: list[int], desired: list[int]):
@@ -180,7 +184,7 @@ class StageRepository:
             )
         )
 
-    async def transition_page(self, team_id, privileged, limit=None, offset=0, search=None, source=None, target=None):
+    async def transition_page(self, team_id, privileged, search=None, source=None, target=None):
         edge = TeamStageTransition
         start, end = aliased(TeamTaskStage), aliased(TeamTaskStage)
         restricted = or_(
@@ -201,7 +205,7 @@ class StageRepository:
             stmt = stmt.where(edge.to_stage_id == target)
         if search:
             stmt = stmt.where(start.name.icontains(search, autoescape=True) | end.name.icontains(search, autoescape=True))
-        stmt = stmt.order_by(start.position, end.position).limit(limit).offset(offset)
+        stmt = stmt.order_by(start.position, end.position)
         return (await self.session.execute(stmt)).mappings().all()
 
     async def get_list_transitions(self, team_id: int):

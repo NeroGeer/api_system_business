@@ -5,7 +5,7 @@ from httpx import AsyncClient
 @pytest.mark.asyncio
 async def test_user_login_success(ac: AsyncClient):
     response = await ac.post(
-        "/api/users/login",
+        "/api/v1/users/login",
         data={
             "username": "admin@test.com",
             "password": "admin123",
@@ -27,7 +27,7 @@ async def test_user_login_success(ac: AsyncClient):
 async def test_user_login_fail(ac: AsyncClient):
 
     response = await ac.post(
-        "/api/users/login",
+        "/api/v1/users/login",
         data={
             "username": "admin@test.com",
             "password": "wrong",
@@ -45,7 +45,7 @@ async def test_user_register(ac: AsyncClient):
         "password": "Test123!",
     }
 
-    response = await ac.post("/api/users/register", json=payload)
+    response = await ac.post("/api/v1/users/register", json=payload)
 
     assert response.status_code == 201
 
@@ -57,7 +57,7 @@ async def test_user_register(ac: AsyncClient):
 @pytest.mark.asyncio
 async def test_get_user_me(ac: AsyncClient, admin_auth):
     response = await ac.get(
-        "/api/users/me",
+        "/api/v1/users/me",
         headers=admin_auth["headers"],
     )
 
@@ -68,7 +68,7 @@ async def test_get_user_me(ac: AsyncClient, admin_auth):
 @pytest.mark.asyncio
 async def test_update_user_me(ac: AsyncClient, test_user):
     login = await ac.post(
-        "/api/users/login",
+        "/api/v1/users/login",
         data={
             "username": test_user["email"],
             "password": test_user["password"],
@@ -79,7 +79,7 @@ async def test_update_user_me(ac: AsyncClient, test_user):
     token = login.json()["access_token"]
 
     response = await ac.patch(
-        "/api/users/me",
+        "/api/v1/users/me",
         headers={"Authorization": f"Bearer {token}"},
         json={"email": "updated@test.com"},
     )
@@ -91,7 +91,7 @@ async def test_update_user_me(ac: AsyncClient, test_user):
 @pytest.mark.asyncio
 async def test_delete_user_me(ac: AsyncClient, test_user):
     login = await ac.post(
-        "/api/users/login",
+        "/api/v1/users/login",
         data={
             "username": test_user["email"],
             "password": test_user["password"],
@@ -102,7 +102,7 @@ async def test_delete_user_me(ac: AsyncClient, test_user):
     token = login.json()["access_token"]
 
     response = await ac.delete(
-        "/api/users/me",
+        "/api/v1/users/me",
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -113,7 +113,7 @@ async def test_delete_user_me(ac: AsyncClient, test_user):
 async def test_user_logout(ac: AsyncClient, admin_auth):
     ac.cookies.update(admin_auth["cookies"])
 
-    response = await ac.post("/api/users/logout")
+    response = await ac.post("/api/v1/users/logout")
 
     assert response.status_code == 200
     assert response.json()["message"] == "Logged out"
@@ -122,7 +122,7 @@ async def test_user_logout(ac: AsyncClient, admin_auth):
 @pytest.mark.asyncio
 async def test_user_join_team_invalid_code(ac: AsyncClient, admin_auth):
     response = await ac.post(
-        "/api/users/join-team",
+        "/api/v1/users/join-team",
         headers=admin_auth["headers"],
         json={"invite_code": "invalid"},
     )
@@ -136,7 +136,7 @@ async def test_refresh_token_rotates_cookie(ac: AsyncClient, admin_auth):
     ac.cookies.update(admin_auth["cookies"])
     old_refresh = ac.cookies.get("refresh_token")
 
-    response = await ac.post("/api/jwt/refresh")
+    response = await ac.post("/api/v1/jwt/refresh")
     assert response.status_code == 200, response.text
     assert "access_token" in response.json()
     new_refresh = response.cookies.get("refresh_token")
@@ -144,13 +144,13 @@ async def test_refresh_token_rotates_cookie(ac: AsyncClient, admin_auth):
 
     ac.cookies.clear()
     ac.cookies.set("refresh_token", old_refresh)
-    replay = await ac.post("/api/jwt/refresh")
+    replay = await ac.post("/api/v1/jwt/refresh")
     assert replay.status_code == 401, replay.text
 
 
 @pytest.mark.asyncio
 async def test_refresh_token_requires_cookie(ac: AsyncClient):
-    response = await ac.post("/api/jwt/refresh")
+    response = await ac.post("/api/v1/jwt/refresh")
     assert response.status_code == 401
 
 
@@ -163,7 +163,7 @@ async def test_inactive_user_cannot_login(ac: AsyncClient, test_user, test_db_se
     await test_db_session.commit()
 
     response = await ac.post(
-        "/api/users/login",
+        "/api/v1/users/login",
         data={"username": test_user["email"], "password": test_user["password"]},
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )

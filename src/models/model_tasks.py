@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, List
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -14,7 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, query_expression
 
 from src.models.model_base import Base
 from src.scheme.schemas_task import WorkflowNoteKind
@@ -72,6 +73,10 @@ class Task(Base):
         nullable=False,
         index=True,
     )
+    position: Mapped[int] = query_expression()
+    is_favorite: Mapped[bool] = query_expression()
+    is_team_favorite: Mapped[bool] = query_expression()
+    relative_position: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
 
     executor: Mapped["User | None"] = relationship(
         "User",
@@ -130,6 +135,14 @@ class Task(Base):
 
     __table_args__ = (
         Index(
+            "ix_tasks_stage_rank", "team_id", "stage_id", "relative_position", "id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_tasks_stage_executor_rank", "team_id", "stage_id", "executor_user_id", "relative_position", "id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
             "ix_tasks_board", "team_id", "stage_id", "change_stage_at", "id",
             postgresql_where=text("deleted_at IS NULL"),
         ),
@@ -171,6 +184,7 @@ class TeamTaskStage(Base):
         nullable=False,
     )
     position: Mapped[int] = mapped_column(nullable=False)
+    rank_version: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     created_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -418,3 +432,19 @@ class TaskAttachment(Base):
     name: Mapped[str] = mapped_column(String(160))
     content: Mapped[bytes] = mapped_column(deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TaskFavorite(Base):
+    """NULL owner means a shared flag in the task's team."""
+    __tablename__ = "task_favorites"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("task_id", "user_id", name="uq_personal_favorite"),
+        Index("ix_favorite_inbox", "user_id", "created_at", "id"),
+        Index("uq_team_favorite", "task_id", unique=True, postgresql_where=text("user_id IS NULL")),
+    )

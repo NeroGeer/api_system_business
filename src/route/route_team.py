@@ -2,6 +2,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from src.core.context.context_repository import ContextRepository
+from src.core.context.context_service import ContextService
 from src.repositories.team_repository import TeamRepository
 from src.repositories.activity_repository import ActivityRepository
 from src.repositories.user_repository import UserRepository
@@ -10,6 +12,7 @@ from src.services.user_service import UserService
 from src.services.activity_service import ActivityService
 from src.services.team_service import TeamService
 from src.scheme.schemas_team import (
+    TeamRole, TeamPermissionRead, TeamPermissionPatch,
     AddTeamMemberSchema,
     TeamMemberResponseSchema,
     TeamResponseSchema,
@@ -29,10 +32,11 @@ route_team = APIRouter(
 )
 async def get_team(
         ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+        role: TeamRole | None = None,
 ):
     serv_fact = build_service(repository_cls=TeamRepository, service_cls=TeamService,
                               session=ctx.session, ctx=ctx)
-    result = await serv_fact.get_team()
+    result = await serv_fact.get_members_team(role=role)
     return result
 
 
@@ -41,11 +45,12 @@ async def get_team(
 )
 async def get_member_team(
         ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+        role: TeamRole | None = None,
 ):
     serv_fact = build_service(repository_cls=TeamRepository, service_cls=TeamService,
                               session=ctx.session, ctx=ctx)
 
-    return await serv_fact.get_members_team()
+    return await serv_fact.get_members_team(role=role)
 
 
 @route_team.get("/{team_id}/audit", response_model=list[ActivityRead])
@@ -68,7 +73,7 @@ async def notifications_team(
     return await serv_fact.notifications(author_id=author_id)
 
 
-@route_team.get("/tasks/{task_id}/history", response_model=list[ActivityRead])
+@route_team.get("/{team_id}/tasks/{task_id}/history", response_model=list[ActivityRead])
 async def history_task_team(
     ctx: Annotated[BaseContext,Depends(build_context_with_filters())],
     author_id: int | None = None,
@@ -78,7 +83,7 @@ async def history_task_team(
     return await serv_fact.history(author_id=author_id)
 
 
-@route_team.get("/reports/workload", response_model=list[WorkloadRead])
+@route_team.get("/{team_id}/reports/workload", response_model=list[WorkloadRead])
 async def workload(
     ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
     data: WorkloadData
@@ -125,3 +130,35 @@ async def remove_member(
                               session=ctx.session, ctx=ctx)
     await serv_fact.delete_team_member()
     return {"status": "deleted"}
+
+
+@route_team.get("/{team_id}/roles/{role}/permissions", response_model=TeamPermissionRead)
+async def role_permissions(ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+                           role: TeamRole,):
+    serv_fact = build_service(repository_cls=ContextRepository,
+                              service_cls=ContextService, session=ctx.session, ctx=ctx)
+    return await serv_fact.manage(role=role)
+
+
+@route_team.patch("/{team_id}/roles/{role}/permissions", response_model=TeamPermissionRead)
+async def change_role_permissions(ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+                                  role: TeamRole, data: TeamPermissionPatch,):
+    serv_fact = build_service(repository_cls=ContextRepository,
+                              service_cls=ContextService, session=ctx.session, ctx=ctx)
+    return await serv_fact.manage(role=role, data=data)
+
+
+@route_team.get("/{team_id}/members/{user_id}/permissions", response_model=TeamPermissionRead)
+async def member_permissions(ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+                             user_id: int,):
+    serv_fact = build_service(repository_cls=ContextRepository,
+                              service_cls=ContextService, session=ctx.session, ctx=ctx)
+    return await serv_fact.manage(user_id=user_id)
+
+
+@route_team.patch("/{team_id}/members/{user_id}/permissions", response_model=TeamPermissionRead)
+async def change_member_permissions(ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
+                                    user_id: int, data: TeamPermissionPatch,):
+    serv_fact = build_service(repository_cls=ContextRepository,
+                              service_cls=ContextService, session=ctx.session, ctx=ctx)
+    return await serv_fact.manage(user_id=user_id, data=data)

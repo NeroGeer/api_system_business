@@ -40,7 +40,7 @@ async def anon_client(ac):
 
 @pytest_asyncio.fixture
 async def admin_auth(ac):
-    r = await ac.post("/api/users/login", data={"username": "admin@test.com", "password": "admin123"})
+    r = await ac.post("/api/v1/users/login", data={"username": "admin@test.com", "password": "admin123"})
     assert r.status_code == 200, r.text
     return {
         **r.json(),
@@ -58,7 +58,7 @@ async def admin_client(ac, admin_auth):
 @pytest_asyncio.fixture
 async def test_user(ac):
     data = {"email": f"{uuid4()}@test.com", "password": "User!@#12345"}
-    response = await ac.post("/api/users/register", json=data)
+    response = await ac.post("/api/v1/users/register", json=data)
     assert response.status_code == 201, response.text
     return {**data, "id": response.json()["id"]}
 
@@ -70,7 +70,7 @@ async def user_client(test_user):
         base_url="http://test",
     ) as client:
         login = await client.post(
-            "/api/users/login", data={"username": test_user["email"], "password": test_user["password"]}
+            "/api/v1/users/login", data={"username": test_user["email"], "password": test_user["password"]}
         )
         client.headers.update({"Authorization": "Bearer " + login.json()["access_token"]})
         yield client
@@ -79,7 +79,7 @@ async def user_client(test_user):
 @pytest_asyncio.fixture
 async def team(admin_client):
     response = await admin_client.post(
-        "/api/admin/create-team", json={"name": "Test", "invite_code": str(uuid4())}
+        "/api/v1/admin/create-team", json={"name": "Test", "invite_code": str(uuid4())}
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -88,7 +88,7 @@ async def team(admin_client):
 @pytest_asyncio.fixture
 async def team_with_member(admin_client, team, test_user):
     member = await admin_client.post(
-        f"/api/teams/{team['id']}/members", json={"user_id": test_user["id"], "role": "employee"}
+        f"/api/v1/teams/{team['id']}/members", json={"user_id": test_user["id"], "role": "employee"}
     )
     assert member.status_code == 201, member.text
     return {**team, "user_id": test_user["id"]}
@@ -97,7 +97,7 @@ async def team_with_member(admin_client, team, test_user):
 @pytest_asyncio.fixture
 async def task_in_team(admin_client, team):
     response = await admin_client.post(
-        f"/api/teams/{team['id']}/tasks/create-task",
+        f"/api/v1/teams/{team['id']}/tasks/create-task",
         json={"title": "Task", "description": "Example", "deadline": "2027-01-01T12:00:00Z"},
     )
     assert response.status_code == 201, response.text

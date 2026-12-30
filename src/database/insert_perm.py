@@ -2,6 +2,7 @@ from sqlalchemy import text, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 import src.models.model_user as md
+from src.core.security.rbac import BOARD_PERMISSIONS, admin_key
 from src.database.config import settings
 
 
@@ -12,21 +13,24 @@ def get_roles_data():
     ]
 
 
-permissions_data = [
-    {"id": 1, "name": "admin.panel.access"},
-    {"id": 2, "name": "user.create"},
-    {"id": 3, "name": "user.view"},
-    {"id": 4, "name": "profile.edit"},
-]
+permissions_data = [{"id": 1, "name": "admin.panel.access"}]
+role_permissions_data = [{"role_id": 1, "permission_id": 1}]
 
-role_permissions_data = [
-    # admin → 2 permissions
-    {"role_id": 1, "permission_id": 1},  # admin.panel.access
-    {"role_id": 1, "permission_id": 2},  # user.create
-    # user → 2 permissions
-    {"role_id": settings.app.default_role_id, "permission_id": 3},  # user.view
-    {"role_id": settings.app.default_role_id, "permission_id": 4},  # profile.edit
-]
+
+async def seed_board_permissions(conn):
+    # Only new permission records receive defaults. Preserve explicit revocations.
+    created = await conn.scalars(
+        pg_insert(md.Permission)
+        .values([{"name": admin_key(key)} for key in BOARD_PERMISSIONS])
+        .on_conflict_do_nothing(index_elements=[md.Permission.name])
+        .returning(md.Permission.id)
+    )
+    grants = [
+        {"role_id": 1, "permission_id": permission_id}
+        for permission_id in created
+    ]
+    if grants:
+        await conn.execute(pg_insert(md.role_permissions).values(grants).on_conflict_do_nothing())
 
 
 async def insert_rbac_data(conn):
@@ -52,3 +56,4 @@ async def insert_rbac_data(conn):
             f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
             f"GREATEST((SELECT max(id) FROM {table}), (SELECT last_value FROM {table}_id_seq)))"
         ))
+    await seed_board_permissions(conn)

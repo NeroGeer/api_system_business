@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 
 class TeamRole(str, Enum):
@@ -76,3 +76,24 @@ class JoinedTeam(BaseModel):
     team_id: int
     user_id: int
     role: TeamRole
+
+
+class TeamPermissionPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=False)
+
+    move: StrictBool | None = Field(default=None, alias="team.task.position.update")
+    favorite: StrictBool | None = Field(default=None, alias="team.task.favorite.team.manage")
+
+    @model_validator(mode="after")
+    def require_changes(self):
+        if not self.model_fields_set:
+            raise ValueError("Provide at least one team permission")
+        return self
+
+
+class TeamPermissionRead(BaseModel):
+    team_id: int
+    role: TeamRole
+    user_id: int | None
+    overrides: dict[str, bool]
+    effective: dict[str, bool]

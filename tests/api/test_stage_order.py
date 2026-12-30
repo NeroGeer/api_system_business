@@ -18,7 +18,7 @@ async def test_atomic_order_conflict_retry_and_validation(workflow):
     assert ok(await w.client.put(path, headers=w.manager, json=body)) == result
     stale = {"expected_stage_ids": start, "stage_ids": start}
     assert (await w.client.put(path, headers=w.manager, json=stale)).status_code == 409
-    foreign_id = ok(await w.client.get(f"/api/teams/{w.ids.other_team}/stage",
+    foreign_id = ok(await w.client.get(f"/api/v1/teams/{w.ids.other_team}/stage",
                                        headers=w.admin))["stages"][0]["id"]
     for invalid in (
         [start[0], start[1], start[1], start[3], start[4]],

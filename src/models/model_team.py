@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, List
 
-from sqlalchemy import Enum, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Enum, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.models.model_base import Base
@@ -121,4 +121,27 @@ class TeamConfig(Base):
     __table_args__ = (
         UniqueConstraint("team_id", "name", name="uq_team_config_flag"),
         Index("uq_server_flag", "name", unique=True, postgresql_where=text("team_id IS NULL")),
+    )
+
+
+class TeamPermission(Base):
+    """One role policy or one exception belonging to an active membership."""
+    __tablename__ = "team_permissions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"))
+    user_id: Mapped[int | None]
+    role: Mapped[str | None] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(64))
+    enabled: Mapped[bool]
+
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id", "team_id"], ["team_members.user_id", "team_members.team_id"],
+                             ondelete="CASCADE"),
+        CheckConstraint("(user_id IS NULL) <> (role IS NULL)", name="permission_target"),
+        CheckConstraint("role IN ('manager','employee')", name="permission_role"),
+        CheckConstraint("name IN ('team.task.position.update','team.task.favorite.team.manage')",
+                        name="team_permission_key"),
+        UniqueConstraint("team_id", "role", "name", name="uq_team_role_permission"),
+        UniqueConstraint("team_id", "user_id", "name", name="uq_team_user_permission"),
     )

@@ -1,6 +1,5 @@
 from typing import Annotated, List
 
-
 from fastapi import APIRouter, Depends, Response, UploadFile
 
 from src.repositories.task_repository import TaskRepository
@@ -8,14 +7,15 @@ from src.services.task_service import TaskService
 from src.services.attachment_service import AttachmentService
 from src.repositories.attachment_repository import AttachmentRepository
 from src.scheme.schemas_task import (
+    BoardPermissions,
     OutAVGGradeTaskSchema,
     TaskCreateSchema,
-    TaskSchema,
+    TaskSchema, TaskPlacement, FavoriteScope,
     UpdateTaskSchema,
     UpdateTaskCommentSchema,
     UpdateTaskStageSchema, UpdateTaskExecutorSchema,
     WorkflowNoteKind, WorkflowNoteRead,
-    AttachmentRead
+    AttachmentRead, TaskBoardSchema
 )
 from src.core.context.base_context import (
     BaseContext,
@@ -27,7 +27,7 @@ from src.core.context.base_context import (
 route_task = APIRouter(prefix="/teams/{team_id}/tasks", tags=["Tasks"])
 
 
-@route_task.get("", status_code=200, response_model=List[TaskSchema])
+@route_task.get("", status_code=200, response_model=TaskBoardSchema)
 async def get_all_task(
         ctx: Annotated[
                 BaseContext[TaskFilter],
@@ -38,7 +38,77 @@ async def get_all_task(
                               service_cls=TaskService,
                               session=ctx.session,
                               ctx=ctx)
-    return await serv_fact.get_tasks_or_task_by_id()
+    return await serv_fact.get_task_board()
+
+
+@route_task.get("/permissions", response_model=BoardPermissions)
+async def board_permissions(
+        ctx: Annotated[
+                BaseContext,
+                Depends(build_context_with_filters())
+            ],
+):
+    serv_fact = build_service(repository_cls=TaskRepository,
+                              service_cls=TaskService,
+                              session=ctx.session,
+                              ctx=ctx)
+    return await serv_fact.board_permissions()
+
+
+@route_task.patch("/update-task/{task_id}/position", response_model=TaskSchema)
+async def move_card(
+        ctx: Annotated[
+                BaseContext,
+                Depends(build_context_with_filters())
+            ],
+        data: TaskPlacement):
+    serv_fact = build_service(repository_cls=TaskRepository,
+                              service_cls=TaskService,
+                              session=ctx.session,
+                              ctx=ctx)
+    return await serv_fact.update_task_position(data)
+
+
+@route_task.get("/favorites/{role_scope}", response_model=TaskBoardSchema)
+async def list_favorites(
+        ctx: Annotated[
+                BaseContext[TaskFilter],
+                Depends(build_context_with_filters(TaskFilter))
+            ],
+        role_scope: FavoriteScope):
+    serv_fact = build_service(repository_cls=TaskRepository,
+                              service_cls=TaskService,
+                              session=ctx.session,
+                              ctx=ctx)
+    return await serv_fact.get_favorites(data=role_scope)
+
+
+@route_task.put("/{task_id}/favorites/{role_scope}", status_code=204)
+async def add_favorite(
+        ctx: Annotated[
+                BaseContext,
+                Depends(build_context_with_filters())
+            ],
+        role_scope: FavoriteScope):
+    serv_fact = build_service(repository_cls=TaskRepository,
+                              service_cls=TaskService,
+                              session=ctx.session,
+                              ctx=ctx)
+    await serv_fact.set_favorite(data=role_scope, enabled=True)
+
+
+@route_task.delete("/{task_id}/favorites/{role_scope}", status_code=204)
+async def remove_favorite(
+        ctx: Annotated[
+                BaseContext,
+                Depends(build_context_with_filters())
+            ],
+        role_scope: FavoriteScope):
+    serv_fact = build_service(repository_cls=TaskRepository,
+                              service_cls=TaskService,
+                              session=ctx.session,
+                              ctx=ctx)
+    await serv_fact.set_favorite(data=role_scope, enabled=False)
 
 
 @route_task.get("/avg_grade", status_code=200, response_model=OutAVGGradeTaskSchema)
@@ -99,9 +169,9 @@ async def get_task_stage_transactions(
     return await serv_fact.get_task_stage_transactions()
 
 
-@route_task.get("/{task_id}/attachments/", response_model=list[AttachmentRead])
+@route_task.get("/{task_id}/attachments", response_model=list[AttachmentRead])
 async def attachments(
-    ctx: Annotated[BaseContext,Depends(build_context_with_filters())],
+    ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
 ):
     serv_fact = build_service(
         repository_cls=AttachmentRepository,
@@ -112,8 +182,8 @@ async def attachments(
     return await serv_fact.recent()
 
 
-@route_task.post("/{task_id}/attachments/", status_code=201, response_model=AttachmentRead)
-async def upload(ctx: Annotated[BaseContext,Depends(build_context_with_filters())],
+@route_task.post("/{task_id}/attachments", status_code=201, response_model=AttachmentRead)
+async def upload(ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
                  file: UploadFile):
     serv_fact = build_service(
         repository_cls=AttachmentRepository,
@@ -125,7 +195,7 @@ async def upload(ctx: Annotated[BaseContext,Depends(build_context_with_filters()
 
 
 @route_task.get("/{task_id}/attachments/{attachment_id}", response_class=Response)
-async def download(ctx: Annotated[BaseContext,Depends(build_context_with_filters())],
+async def download(ctx: Annotated[BaseContext, Depends(build_context_with_filters())],
                    attachment_id: int):
     serv_fact = build_service(
         repository_cls=AttachmentRepository,
@@ -147,7 +217,7 @@ async def get_task_by_id(
                               service_cls=TaskService,
                               session=ctx.session,
                               ctx=ctx)
-    return await serv_fact.get_tasks_or_task_by_id()
+    return await serv_fact.get_task_by_id()
 
 
 @route_task.post("/create-task", status_code=201, response_model=TaskSchema)

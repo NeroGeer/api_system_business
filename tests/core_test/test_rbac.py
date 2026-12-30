@@ -41,7 +41,8 @@ class DummyPermission:
 
 
 class DummyRoleWithPermissions:
-    def __init__(self, permissions):
+    def __init__(self, permissions, name="admin"):
+        self.name = name
         self.permissions = permissions
 
 
@@ -55,41 +56,48 @@ def test_has_permission_true():
     user = DummyUserWithPermissions(
         roles=[
             DummyRoleWithPermissions(
-                permissions=[DummyPermission("task_edit")]
+                permissions=[DummyPermission("admin.task.position.update")]
             )
         ]
     )
 
-    assert has_permission(user, "task_edit") is True
+    assert has_permission(user, "admin.task.position.update") is True
 
 
 def test_has_permission_false():
     user = DummyUserWithPermissions(
         roles=[
             DummyRoleWithPermissions(
-                permissions=[DummyPermission("task_view")]
+                permissions=[DummyPermission("admin.panel.access")]
             )
         ]
     )
 
-    assert has_permission(user, "task_edit") is False
+    assert has_permission(user, "admin.task.position.update") is False
 
 
 def test_has_permission_multiple_roles():
     user = DummyUserWithPermissions(
         roles=[
             DummyRoleWithPermissions(
-                permissions=[DummyPermission("task_view")]
+                permissions=[DummyPermission("admin.panel.access")]
             ),
             DummyRoleWithPermissions(
-                permissions=[DummyPermission("task_edit")]
+                permissions=[DummyPermission("admin.task.position.update")]
             )
         ]
     )
 
-    assert has_permission(user, "task_edit") is True
+    assert has_permission(user, "admin.task.position.update") is True
 
 def test_has_role_supports_generator_iterables():
     user = DummyUser(roles=[DummyRole("admin")])
     required = (role for role in [UserRole.admin])
     assert has_role(user, required) is True
+
+
+def test_global_grant_requires_admin_role_and_namespace():
+    for key, role in (("admin.panel.access", "user"), ("team.task.position.update", "admin"),
+                      ("task.position.update", "admin")):
+        user = DummyUser([DummyRoleWithPermissions([DummyPermission(key)], role)])
+        assert not has_permission(user, key)

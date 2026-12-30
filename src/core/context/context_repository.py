@@ -1,8 +1,9 @@
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import raiseload
-from sqlalchemy import select, exists
+from sqlalchemy import select, exists, delete
 
 from src.database.database import SessionDep
-from src.models.model_team import TeamMember, Team
+from src.models.model_team import TeamMember, Team, TeamPermission
 from src.models.model_tasks import Task
 
 
@@ -37,3 +38,28 @@ class ContextRepository:
                 )
             )
         )
+
+    async def member_role(self, team_id, user_id, *, lock=False):
+        stmt = select(TeamMember.role).where(TeamMember.team_id == team_id, TeamMember.user_id == user_id)
+        if lock:
+            stmt = stmt.with_for_update()
+        return await self.session.scalar(stmt)
+
+    async def rules(self, team_id, role, user_id=None):
+        target = TeamPermission.role == role.value
+        if user_id is not None:
+            target |= TeamPermission.user_id == user_id
+        stmt = select(TeamPermission).where(TeamPermission.team_id == team_id, target)
+        return (await self.session.scalars(stmt.execution_options(populate_existing=True))).all()
+
+    async def save(self, team_id, role, user_id, changes):
+        target = {"role": role.value} if user_id is None else {"user_id": user_id}
+        for name, enabled in sorted(changes.items()):
+            fields = dict(team_id=team_id, name=name, **target)
+            if enabled is None:
+                stmt = delete(TeamPermission).filter_by(**fields)
+            else:
+                stmt = insert(TeamPermission).values(**fields, enabled=enabled).on_conflict_do_update(
+                    index_elements=["team_id", *target, "name"], set_={"enabled": enabled}
+                )
+            await self.session.execute(stmt)

@@ -6,7 +6,7 @@ async def test_employee_transition_policy(
     admin_client, user_client, team, test_user, requires_privilege
 ):
     team_id = team['id']
-    base = f'/api/teams/{team_id}'
+    base = f'/api/v1/teams/{team_id}'
     member = await admin_client.post(
         f'{base}/members', json={'user_id': test_user['id'], 'role': 'employee'}
     )

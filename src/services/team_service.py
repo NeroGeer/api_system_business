@@ -161,7 +161,7 @@ class TeamService:
 
         self.ctx.require_admin()
         await self.repo.lock_team(team_id)
-        member = await self.repo.get_member(team_id=team_id, user_id=user_id)
+        member = await self.repo.get_member(team_id=team_id, user_id=user_id, lock=True)
 
         if member is None:
             logger.warning(
@@ -177,6 +177,8 @@ class TeamService:
             previous=member.role.value,
             current=data.role.value,
         )
+        if member.role != data.role:
+            await self.repo.clear_member_permissions(team_id, user_id)
         member.role = data.role
         await self.repo.update_role(member)
         return member
@@ -206,7 +208,7 @@ class TeamService:
 
         member = await self.repo.get_member(
             team_id=team_id,
-            user_id=user_id,
+            user_id=user_id, lock=True,
         )
 
         if member is None:

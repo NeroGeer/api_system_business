@@ -20,7 +20,7 @@ async def test_create_meeting(admin_client: AsyncClient, team_with_member):
     }
 
     response = await admin_client.post(
-        f"/api/teams/{team_with_member['id']}/meeting",
+        f"/api/v1/teams/{team_with_member['id']}/meeting",
         json=payload
     )
 
@@ -32,7 +32,7 @@ async def test_create_meeting(admin_client: AsyncClient, team_with_member):
 @pytest.mark.asyncio
 async def test_get_meetings(admin_client: AsyncClient, team_with_member):
     response = await admin_client.get(
-        f"/api/teams/{team_with_member['id']}/meeting"
+        f"/api/v1/teams/{team_with_member['id']}/meeting"
     )
 
     assert response.status_code == 200
@@ -42,7 +42,7 @@ async def test_get_meetings(admin_client: AsyncClient, team_with_member):
 @pytest.mark.asyncio
 async def test_get_meeting_by_id(admin_client: AsyncClient, team_with_member):
     create = await admin_client.post(
-        f"/api/teams/{team_with_member['id']}/meeting",
+        f"/api/v1/teams/{team_with_member['id']}/meeting",
         json={
             "title": "Meeting",
             "description": "desc",
@@ -56,7 +56,7 @@ async def test_get_meeting_by_id(admin_client: AsyncClient, team_with_member):
     meeting_id = data["id"]
 
     response = await admin_client.get(
-        f"/api/teams/{team_with_member['id']}/meeting/{meeting_id}"
+        f"/api/v1/teams/{team_with_member['id']}/meeting/{meeting_id}"
     )
 
     assert response.status_code == 200
@@ -66,7 +66,7 @@ async def test_get_meeting_by_id(admin_client: AsyncClient, team_with_member):
 @pytest.mark.asyncio
 async def test_update_meeting(admin_client: AsyncClient, team_with_member):
     create = await admin_client.post(
-        f"/api/teams/{team_with_member['id']}/meeting",
+        f"/api/v1/teams/{team_with_member['id']}/meeting",
         json={
             "title": "Old",
             "description": "desc",
@@ -80,7 +80,7 @@ async def test_update_meeting(admin_client: AsyncClient, team_with_member):
     meeting_id = data["id"]
 
     response = await admin_client.put(
-        f"/api/teams/{team_with_member['id']}/meeting/{meeting_id}",
+        f"/api/v1/teams/{team_with_member['id']}/meeting/{meeting_id}",
         json={"title": "New Title"}
     )
 
@@ -92,7 +92,7 @@ async def test_update_meeting(admin_client: AsyncClient, team_with_member):
 async def test_delete_participants(admin_client: AsyncClient, team_with_member):
     user_id = team_with_member["user_id"]
     create = await admin_client.post(
-        f"/api/teams/{team_with_member['id']}/meeting",
+        f"/api/v1/teams/{team_with_member['id']}/meeting",
         json={
             "title": "Meeting",
             "description": "desc",
@@ -108,7 +108,7 @@ async def test_delete_participants(admin_client: AsyncClient, team_with_member):
     assert data["participants"] == [{"user_id": user_id}]
 
     response = await admin_client.request(
-        "DELETE", f"/api/teams/{team_with_member['id']}/meeting/{meeting_id}/participants",
+        "DELETE", f"/api/v1/teams/{team_with_member['id']}/meeting/{meeting_id}/participants",
         json=[user_id]
     )
 
@@ -118,7 +118,7 @@ async def test_delete_participants(admin_client: AsyncClient, team_with_member):
 @pytest.mark.asyncio
 async def test_delete_meeting(admin_client: AsyncClient, team_with_member):
     create = await admin_client.post(
-        f"/api/teams/{team_with_member['id']}/meeting",
+        f"/api/v1/teams/{team_with_member['id']}/meeting",
         json={
             "title": "Meeting",
             "description": "desc",
@@ -132,7 +132,7 @@ async def test_delete_meeting(admin_client: AsyncClient, team_with_member):
     meeting_id = data["id"]
 
     response = await admin_client.delete(
-        f"/api/teams/{team_with_member['id']}/meeting/{meeting_id}"
+        f"/api/v1/teams/{team_with_member['id']}/meeting/{meeting_id}"
     )
 
     assert response.status_code == 204

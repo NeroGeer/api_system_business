@@ -85,7 +85,7 @@ async def test_workflow_note_permissions_and_team_scope(workflow):
     for endpoint in ("latest-comments", "return-reasons"):
         assert (
             await w.client.get(
-                f"/api/teams/{w.ids.other_team}/tasks/{task_id}/{endpoint}",
+                f"/api/v1/teams/{w.ids.other_team}/tasks/{task_id}/{endpoint}",
                 headers=w.admin,
             )
         ).status_code == 404

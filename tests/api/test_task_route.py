@@ -11,7 +11,7 @@ async def create_task(client: AsyncClient, team_id: int, **overrides):
     }
     payload.update(overrides)
     response = await client.post(
-        f"/api/teams/{team_id}/tasks/create-task", json=payload
+        f"/api/v1/teams/{team_id}/tasks/create-task", json=payload
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -29,7 +29,7 @@ async def test_create_task(admin_client: AsyncClient, team_with_member):
 async def test_get_all_tasks(admin_client: AsyncClient, team_with_member):
     await create_task(admin_client, team_with_member["id"])
     response = await admin_client.get(
-        f"/api/teams/{team_with_member['id']}/tasks"
+        f"/api/v1/teams/{team_with_member['id']}/tasks?view=flat"
     )
     assert response.status_code == 200, response.text
     assert isinstance(response.json(), list)
@@ -40,7 +40,7 @@ async def test_get_all_tasks(admin_client: AsyncClient, team_with_member):
 async def test_get_task_by_id(admin_client: AsyncClient, team_with_member):
     task = await create_task(admin_client, team_with_member["id"])
     response = await admin_client.get(
-        f"/api/teams/{team_with_member['id']}/tasks/{task['id']}"
+        f"/api/v1/teams/{team_with_member['id']}/tasks/{task['id']}"
     )
     assert response.status_code == 200, response.text
     assert response.json()["id"] == task["id"]
@@ -50,7 +50,7 @@ async def test_get_task_by_id(admin_client: AsyncClient, team_with_member):
 async def test_update_task(admin_client: AsyncClient, team_with_member):
     task = await create_task(admin_client, team_with_member["id"])
     response = await admin_client.patch(
-        f"/api/teams/{team_with_member['id']}/tasks/update-task/{task['id']}",
+        f"/api/v1/teams/{team_with_member['id']}/tasks/update-task/{task['id']}",
         json={"title": "Updated title", "description": "Updated description"},
     )
     assert response.status_code == 200, response.text
@@ -64,7 +64,7 @@ async def test_update_task_status_and_write_transaction(
 ):
     team_id = team_with_member["id"]
     task = await create_task(admin_client, team_id, executor_user_id=team_with_member["user_id"])
-    base_stage = f"/api/teams/{team_id}/stage"
+    base_stage = f"/api/v1/teams/{team_id}/stage"
     stages = (await admin_client.get(base_stage)).json()["stages"]
     open_stage = next(item for item in stages if item["type"] == "OPEN")
     end_stage = next(item for item in stages if item["type"] == "END")
@@ -76,7 +76,7 @@ async def test_update_task_status_and_write_transaction(
     assert configured.status_code == 200, configured.text
 
     response = await admin_client.patch(
-        f"/api/teams/{team_id}/tasks/update-task/{task['id']}/status",
+        f"/api/v1/teams/{team_id}/tasks/update-task/{task['id']}/status",
         json={"stage_id": end_stage["id"], "grade": 4},
     )
     assert response.status_code == 200, response.text
@@ -85,7 +85,7 @@ async def test_update_task_status_and_write_transaction(
 
     fake_redis.data.clear()
     history = await admin_client.get(
-        f"/api/teams/{team_id}/tasks/{task['id']}/transactions"
+        f"/api/v1/teams/{team_id}/tasks/{task['id']}/transactions"
     )
     assert history.status_code == 200, history.text
     assert len(history.json()) == 1
@@ -99,11 +99,11 @@ async def test_update_task_status_rejects_unconfigured_transition(
 ):
     team_id = team_with_member["id"]
     task = await create_task(admin_client, team_id)
-    stages = (await admin_client.get(f"/api/teams/{team_id}/stage")).json()["stages"]
+    stages = (await admin_client.get(f"/api/v1/teams/{team_id}/stage")).json()["stages"]
     end_stage = next(item for item in stages if item["type"] == "END")
 
     response = await admin_client.patch(
-        f"/api/teams/{team_id}/tasks/update-task/{task['id']}/status",
+        f"/api/v1/teams/{team_id}/tasks/update-task/{task['id']}/status",
         json={"stage_id": end_stage["id"], "grade": 4},
     )
     assert response.status_code == 422, response.text
@@ -113,7 +113,7 @@ async def test_update_task_status_rejects_unconfigured_transition(
 async def test_delete_task(admin_client: AsyncClient, team_with_member):
     task = await create_task(admin_client, team_with_member["id"])
     response = await admin_client.delete(
-        f"/api/teams/{team_with_member['id']}/tasks/delete-task/{task['id']}"
+        f"/api/v1/teams/{team_with_member['id']}/tasks/delete-task/{task['id']}"
     )
     assert response.status_code == 204
 
@@ -121,7 +121,7 @@ async def test_delete_task(admin_client: AsyncClient, team_with_member):
 @pytest.mark.asyncio
 async def test_avg_grade(admin_client: AsyncClient, team_with_member):
     response = await admin_client.get(
-        f"/api/teams/{team_with_member['id']}/tasks/avg_grade",
+        f"/api/v1/teams/{team_with_member['id']}/tasks/avg_grade",
         params={"start_date": "2026-01-01", "end_date": "2026-12-31"},
     )
     assert response.status_code == 200, response.text
@@ -140,8 +140,8 @@ async def test_task_date_filter_uses_exclusive_end_boundary(
         admin_client, team_id, title="Next day", deadline="2026-01-02T00:00:00Z"
     )
     response = await admin_client.get(
-        f"/api/teams/{team_id}/tasks",
-        params={"start_date": "2026-01-01", "end_date": "2026-01-01"},
+        f"/api/v1/teams/{team_id}/tasks",
+        params={"view":"flat", "start_date": "2026-01-01", "end_date": "2026-01-01"},
     )
     assert response.status_code == 200, response.text
     assert [task["title"] for task in response.json()] == ["Inside range"]

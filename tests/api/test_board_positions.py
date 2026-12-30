@@ -1,7 +1,9 @@
 from collections import Counter
 
-from sqlalchemy import text
+from sqlalchemy import text, update
 
+from src.database.team_config import RETURN_REASON_REQUIRED
+from src.models.model_team import TeamConfig
 from tests.api.workflow_helpers import new_task, ok, stage
 
 
@@ -20,15 +22,16 @@ async def test_default_board_filters_and_ties(workflow, database):
     url = f"/api/v1/teams/{w.ids.team}/tasks"
 
     async def get(**params):
-        return ok(await w.client.get(url, params=params, headers=w.employee))
+        return ok(await w.client.get(url, params={"view": "flat", **params}, headers=w.employee))
 
     rows = await get()
     assert {row["team_id"] for row in rows} == {w.ids.team}
     assert Counter(row["stage"]["position"] for row in rows) == {0: 10, 1: 10, 2: 10, 3: 3}
+    assert len(await get(limit=20, offset=0)) == 20
     stage_id = w.stages[1]["id"]
     page = await get(stage_id=stage_id, limit=4, offset=10)
     assert {row["stage"]["id"] for row in page} == {stage_id}
-    assert [row["title"] for row in page] == ["Card 5", "Card 4", "Card 3", "Card 2"]
+    assert [row["title"] for row in page] == ["Card 11", "Card 12", "Card 13", "Card 14"]
     assert await get(stage_id=stage_id, offset=15) == []
     assert len(await get(stage_id=stage_id, search="Card 15")) == 1
     assert await get(stage_id=w.stages[-1]["id"]) == []
@@ -71,6 +74,13 @@ async def test_reorder_preserves_position_rules_and_task_ids(workflow):
 
 async def test_manager_return_reason_and_rollback(workflow):
     w = workflow
+    async with w.sessions() as session:
+        await session.execute(
+            update(TeamConfig)
+            .where(TeamConfig.name == RETURN_REASON_REQUIRED, TeamConfig.team_id.is_(None))
+            .values(enabled=True)
+        )
+        await session.commit()
     task = await new_task(w)
     task_id = task["id"]
     ok(await stage(w, task_id, w.stages[1]["id"], headers_=w.manager))
@@ -101,7 +111,7 @@ async def test_return_without_notes_and_insert_stage(workflow):
     w = workflow
     task = await new_task(w)
     ok(await stage(w, task["id"], w.stages[1]["id"]))
-    ok(await w.client.patch(f"/api/v1/admin/{w.ids.team}/config", headers=w.admin,
+    ok(await w.client.patch(f"/api/v1/admin/teams/{w.ids.team}/config", headers=w.admin,
                             json={"comments_enabled": False}))
     result = ok(await stage(w, task["id"], w.stages[0]["id"]))
     assert result["stage"]["position"] == 0

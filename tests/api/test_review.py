@@ -7,12 +7,13 @@ from dotenv import dotenv_values
 from src.main import app
 from src.scheme.schemas_task_stage import TransitionReplaceRequest
 from tests.api.workflow_helpers import new_task, ok
-from tools import generate
+from tools.local_env import generate
 
 
 def test_compose_env_generation(tmp_path):
-    template = Path(".env.example").read_text(encoding="utf-8")
-    (tmp_path / ".env.example").write_text(template, encoding="utf-8")
+    template = Path("src/.env.example").read_text(encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / ".env.example").write_text(template, encoding="utf-8")
     generate(tmp_path)
     path = tmp_path / ".env"
     values = dotenv_values(path)
@@ -67,14 +68,14 @@ async def test_history_offset_workload_and_compatibility(workflow):
         events = ok(await w.client.get(url, headers=w.admin))
         assert len(events) == 2
         assert ok(await w.client.get(url + "?offset=1&limit=1", headers=w.admin)) == events[1:]
-    old = f"/api/teams/tasks/{task_id}/history?team_id={w.ids.team}"
+    old = f"/api/v1/teams/tasks/{task_id}/history?team_id={w.ids.team}"
     assert ok(await w.client.get(old, headers=w.employee)) == events
     path = w.base + "/reports/workload"
     report = ok(await w.client.get(path, headers=w.admin, params={"executor_user_id": w.ids.employee}))
     assert report[0]["active"] == 1
-    assert report[0]["overdue_deadline"] == report[0]["overdue"]
+    assert report[0]["overdue_deadline"] == 0
     assert ok(await w.client.get(path + "?search=absent", headers=w.manager)) == []
-    old_config = f"/api/admin/{w.ids.team}/config"
+    old_config = f"/api/v1/admin/teams/{w.ids.team}/config"
     assert ok(await w.client.get(old_config, headers=w.employee)) == ok(
         await w.client.get(w.base + "/config", headers=w.employee)
     )

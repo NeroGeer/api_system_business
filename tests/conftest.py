@@ -138,3 +138,14 @@ def fast_test_hashes(monkeypatch):
     import bcrypt
     original = bcrypt.gensalt
     monkeypatch.setattr(bcrypt, "gensalt", lambda: original(rounds=4))
+
+
+@pytest_asyncio.fixture
+async def require_return_reason(database):
+    """Enable the optional business rule only in scenarios which require it."""
+    _, engine = database
+    async with engine.begin() as conn:
+        await conn.execute(text(
+            "UPDATE team_configs SET enabled = true WHERE team_id IS NULL "
+            "AND name = 'task.return_reason_required'"
+        ))

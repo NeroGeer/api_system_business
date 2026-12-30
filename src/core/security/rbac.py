@@ -3,6 +3,20 @@ from typing import Iterable
 from src.logger.logger import logger
 from src.models.model_user import User
 from src.scheme.schemas_user import UserRole
+from src.exceptions import exceptions as c_exc
+
+
+TASK_POSITION_UPDATE = "team.task.position.update"
+TASK_TEAM_FAVORITE_MANAGE = "team.task.favorite.team.manage"
+
+
+BOARD_PERMISSIONS = (TASK_POSITION_UPDATE, TASK_TEAM_FAVORITE_MANAGE)
+
+
+def admin_key(team_key: str) -> str:
+    if team_key not in BOARD_PERMISSIONS:
+        raise c_exc.PermissionDeniedError()
+    return "admin." + team_key.removeprefix("team.")
 
 
 def has_role(user: User, roles: Iterable[UserRole]) -> bool:
@@ -27,18 +41,9 @@ def has_role(user: User, roles: Iterable[UserRole]) -> bool:
 
 
 def has_permission(user: User, permission: str) -> bool:
-    """
-    Checks whether a user has a specific permission via assigned roles.
-
-    Args:
-        user (User): The user object.
-        permission (str): Permission name to check.
-
-    Returns:
-        bool: True if permission is found, otherwise False.
-    """
-    return any(
+    """Only the admin role can supply a global permission."""
+    return permission.startswith("admin.") and any(
         perm.name == permission
-        for role in user.roles
+        for role in user.roles if role.name == UserRole.admin.value
         for perm in role.permissions
     )

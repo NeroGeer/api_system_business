@@ -8,7 +8,7 @@ async def middle(client, base, name):
 
 
 async def test_reorder_middle(admin_client, team):
-    base = f"/api/teams/{team['id']}"
+    base = f"/api/v1/teams/{team['id']}"
     a = await middle(admin_client, base, "A")
     b = await middle(admin_client, base, "B")
     c = await middle(admin_client, base, "C")
@@ -26,7 +26,7 @@ async def test_reorder_middle(admin_client, team):
 async def test_task_lifecycle(admin_client, user_client, team_with_member):
     team_id = team_with_member["id"]
     user_id = team_with_member["user_id"]
-    base = f"/api/teams/{team_id}"
+    base = f"/api/v1/teams/{team_id}"
     m = await middle(admin_client, base, "Work")
     stages = (await admin_client.get(f"{base}/stage")).json()["stages"]
     o, e = stages[0]["id"], stages[-1]["id"]
@@ -68,7 +68,7 @@ async def test_task_lifecycle(admin_client, user_client, team_with_member):
 
 
 async def test_employee_cannot_reorder_or_replace_executor(admin_client, user_client, team, test_user):
-    base = f"/api/teams/{team['id']}"
+    base = f"/api/v1/teams/{team['id']}"
     r = await admin_client.post(f"{base}/members", json={"user_id": test_user["id"], "role": "employee"})
     assert r.status_code == 201, r.text
     m = await middle(admin_client, base, "Work")
@@ -97,10 +97,10 @@ async def test_manager_can_replace_executor_in_middle(
     from uuid import uuid4
 
     promoted = await admin_client.patch(
-        f"/api/teams/{team_with_member['id']}/members/{test_user['id']}", json={"role": "manager"}
+        f"/api/v1/teams/{team_with_member['id']}/members/{test_user['id']}", json={"role": "manager"}
     )
     assert promoted.status_code == 200
-    base = f"/api/teams/{team_with_member['id']}"
+    base = f"/api/v1/teams/{team_with_member['id']}"
     m = await middle(admin_client, base, "Work")
     stages = (await admin_client.get(f"{base}/stage")).json()["stages"]
     r = await admin_client.put(
@@ -117,7 +117,7 @@ async def test_manager_can_replace_executor_in_middle(
         await user_client.patch(f"{path}/executor", json={"executor_user_id": test_user["id"]})
     ).status_code == 422
     r = await admin_client.post(
-        "/api/users/register", json={"email": f"{uuid4()}@test.com", "password": "User!@#12345"}
+        "/api/v1/users/register", json={"email": f"{uuid4()}@test.com", "password": "User!@#12345"}
     )
     assert r.status_code == 201, r.text
     second = r.json()["id"]
@@ -128,10 +128,10 @@ async def test_manager_can_replace_executor_in_middle(
     assert r.json()["executor_user_id"] == second
 
 
-async def test_employee_return_reason_history(admin_client, user_client, team_with_member):
+async def test_employee_return_reason_history(admin_client, user_client, team_with_member, require_return_reason):
     team_id = team_with_member["id"]
     user_id = team_with_member["user_id"]
-    base = f"/api/teams/{team_id}"
+    base = f"/api/v1/teams/{team_id}"
     m = await middle(admin_client, base, "Work")
     stages = (await admin_client.get(f"{base}/stage")).json()["stages"]
     o, e = stages[0]["id"], stages[-1]["id"]
@@ -183,7 +183,7 @@ async def test_employee_return_reason_history(admin_client, user_client, team_wi
 
 async def test_latest_comment_history(admin_client, user_client, team, test_user):
     team_id = team["id"]
-    base = f"/api/teams/{team_id}"
+    base = f"/api/v1/teams/{team_id}"
     user_id = test_user["id"]
     r = await admin_client.post(f"{base}/members", json={"user_id": user_id, "role": "employee"})
     assert r.status_code == 201, r.text

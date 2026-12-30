@@ -30,30 +30,30 @@ async def test_rotation_race_and_revocation(ac, admin_auth, test_db_session):
     ac.cookies.update(success.cookies)
     headers = {"Authorization": "Bearer " + success.json()["access_token"]}
     ok(await ac.get("/api/v1/users/me", headers=headers))
-    ok(await ac.post("/api/users/logout"))
+    ok(await ac.post("/api/v1/users/logout"))
     for token in (headers, admin_auth["headers"]):
-        assert (await ac.get("/api/users/me", headers=token)).status_code == 401
+        assert (await ac.get("/api/v1/users/me", headers=token)).status_code == 401
 
 
 async def test_password_change_ends_sessions(ac, admin_auth):
-    ok(await ac.patch("/api/users/me", headers=admin_auth["headers"], json={"password": "NewSecret!47"}))
-    assert (await ac.post("/api/jwt/refresh")).status_code == 401
-    assert (await ac.get("/api/users/me", headers=admin_auth["headers"])).status_code == 401
+    ok(await ac.patch("/api/v1/users/me", headers=admin_auth["headers"], json={"password": "NewSecret!47"}))
+    assert (await ac.post("/api/v1/jwt/refresh")).status_code == 401
+    assert (await ac.get("/api/v1/users/me", headers=admin_auth["headers"])).status_code == 401
 
 
 async def test_login_lock_and_expiry(ac, test_db_session, monkeypatch):
     monkeypatch.setattr(settings.app, "failed_attempts", 2)
     data = {"username": "admin@test.com", "password": "wrong"}
-    for path in ("/api/users/login", "/api/v1/users/login"):
-        assert (await ac.post(path, data=data)).status_code == 401
+    for _ in range(2):
+        assert (await ac.post("/api/v1/users/login", data=data)).status_code == 401
     data["password"] = "admin123"
-    locked = await ac.post("/api/users/login", data=data)
+    locked = await ac.post("/api/v1/users/login", data=data)
     assert locked.status_code == 429 and int(locked.headers["retry-after"]) > 0
     await test_db_session.execute(
         update(AuthWindow).values(expires_at=datetime.now(UTC) - timedelta(days=1))
     )
     await test_db_session.commit()
-    ok(await ac.post("/api/users/login", data=data))
+    ok(await ac.post("/api/v1/users/login", data=data))
     assert not await test_db_session.scalar(select(AuthWindow).where(AuthWindow.key.like("account:%")))
 
 
@@ -64,7 +64,7 @@ async def test_limits_across_aliases(ac, monkeypatch):
         ("users/login", {"username": "nobody", "password": "invalid"}),
         ("jwt/refresh", {}),
     ):
-        assert (await ac.post("/api/" + endpoint, data=body)).status_code == 401
+        assert (await ac.post("/api/v1/" + endpoint, data=body)).status_code == 401
         assert (await ac.post("/api/v1/" + endpoint, data=body)).status_code == 429
 
 
@@ -108,7 +108,7 @@ async def test_concurrent_create_search_and_audit(workflow):
     assert conflict.status_code == 409
     await new_task(w)
     listing = w.base + "/tasks"
-    result = ok(await w.client.get(listing, headers=w.employee, params={"q": "%", "limit": 1}))
+    result = ok(await w.client.get(listing, headers=w.employee, params={"view":"flat","search": "%", "limit": 1}))
     assert [row["id"] for row in result] == [task_id]
     assert ok(await w.client.get(listing, headers=w.employee, params={"offset": 2})) == []
     assert (await w.client.get(listing, headers=w.employee, params={"limit": 201})).status_code == 422
@@ -127,7 +127,7 @@ async def test_concurrent_create_search_and_audit(workflow):
     assert (await w.client.get(w.base + "/audit", headers=w.employee)).status_code == 403
     assert (await w.client.get(w.base + "/reports/workload", headers=w.employee)).status_code == 403
     report = ok(await w.client.get(w.base + "/reports/workload", headers=w.manager))
-    assert report[0]["active"] == 2 and report[0]["overdue"] >= 1
+    assert report[0]["active"] == 2 and report[0]["overdue_deadline"] >= 1
     ok(
         await w.client.patch(
             f"{w.base}/members/{w.ids.other}", headers=w.admin, json={"role": "manager"}
@@ -175,7 +175,7 @@ async def test_meeting_search_offset(workflow):
             ),
             201,
         )
-    result = ok(await w.client.get(url, headers=w.admin, params={"q": "demo", "limit": 1, "offset": 1}))
+    result = ok(await w.client.get(url, headers=w.admin, params={"search": "demo", "limit": 1, "offset": 1}))
     assert [row["title"] for row in result] == ["Demo 2"]
 
 
@@ -203,6 +203,7 @@ async def test_bootstrap_refuses_promoting_existing_account(test_user, database,
 
     sessions, engine = database
     monkeypatch.setattr(init_db, "engine", engine)
+    monkeypatch.setenv("BOOTSTRAP_DEMO_USERS", "false")
     monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", test_user["email"])
     monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "StrongPass!1234")
     with pytest.raises(RuntimeError, match="non-admin"):
@@ -235,7 +236,7 @@ async def test_admin_role_edits_are_audited(workflow, monkeypatch):
 
 async def test_invalid_password_is_not_reflected(ac):
     response = await ac.post(
-        "/api/users/register", json={"email": "user@test.com", "password": "unsafe"}
+        "/api/v1/users/register", json={"email": "user@test.com", "password": "unsafe"}
     )
     assert response.status_code == 422
     assert "unsafe" not in response.text

@@ -1,10 +1,10 @@
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, delete, exists, or_, select
 from sqlalchemy.orm import contains_eager, raiseload, selectinload
 
 from src.database.database import SessionDep
 from src.database.team_config import DEFAULT_FLAGS, WORKFLOW_NOTES
 from src.models.model_tasks import Task, TeamTaskStage
-from src.models.model_team import Team, TeamConfig, TeamMember
+from src.models.model_team import Team, TeamConfig, TeamMember, TeamPermission
 from src.models.model_user import User
 from src.scheme.schemas_task_stage import StageType
 
@@ -51,12 +51,12 @@ class TeamRepository:
             select(TeamMember).options(selectinload(TeamMember.user)).where(TeamMember.id == member_id)
         )
 
-    async def get_member(self, team_id: int, user_id: int) -> TeamMember | None:
-        return await self.session.scalar(
-            select(TeamMember)
-            .execution_options(populate_existing=True)
-            .where(TeamMember.user_id == user_id, TeamMember.team_id == team_id)
-        )
+    async def get_member(self, team_id: int, user_id: int, *, lock: bool = False) -> TeamMember | None:
+        stmt = (select(TeamMember).execution_options(populate_existing=True)
+                .where(TeamMember.user_id == user_id, TeamMember.team_id == team_id))
+        if lock:
+            stmt = stmt.with_for_update()
+        return await self.session.scalar(stmt)
 
     async def team_info(self, team_id):
         return (await self.session.execute(select(Team.id, Team.name).where(Team.id == team_id))).first()
@@ -111,6 +111,11 @@ class TeamRepository:
             .options(selectinload(TeamMember.user))
             .where(TeamMember.id == member.id)
         )
+
+    async def clear_member_permissions(self, team_id, user_id):
+        await self.session.execute(delete(TeamPermission).where(
+            TeamPermission.team_id == team_id, TeamPermission.user_id == user_id
+        ))
 
     async def update_role(self, member: TeamMember):
         await self.session.commit()

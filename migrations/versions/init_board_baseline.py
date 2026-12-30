@@ -5,6 +5,7 @@ Revises:
 Create Date: 2026-12-22 00:07:05.449879
 
 """
+from pathlib import Path
 from typing import Sequence, Union
 
 from alembic import op
@@ -264,23 +265,18 @@ def upgrade() -> None:
     op.create_index('ix_workflow_notes_task_kind_created', 'task_workflow_notes', ['task_id', 'kind', 'created_at', 'id'], unique=False)
     op.create_index("ix_tasks_board", "tasks", ["team_id", "stage_id", "change_stage_at", "id"],
                     postgresql_where=sa.text("deleted_at IS NULL"))
-    op.execute("""
-        CREATE VIEW board_task_ids AS
-        SELECT s.team_id, s.position, latest.id AS task_id
-        FROM team_task_stages AS s
-        CROSS JOIN LATERAL (
-            SELECT t.id FROM tasks AS t
-            WHERE t.team_id = s.team_id AND t.stage_id = s.id AND t.deleted_at IS NULL
-            ORDER BY t.change_stage_at DESC, t.id DESC
-            LIMIT 10
-        ) AS latest
-        WHERE s.deleted_at IS NULL
-    """)
+    for filename in ("board.sql", "team_permissions.sql"):
+        sql = (Path(__file__).resolve().parents[1] / filename).read_text(encoding="utf-8")
+        for statement in sql.split(";"):
+            if statement.strip():
+                op.execute(statement)
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     op.execute("DROP VIEW board_task_ids")
+    op.execute("DROP VIEW task_board_order")
+    op.drop_table("task_favorites")
     op.drop_index('ix_workflow_notes_task_kind_created', table_name='task_workflow_notes')
     op.drop_table('task_workflow_notes')
     op.drop_index(op.f('ix_task_stage_events_task_id'), table_name='task_stage_events')
@@ -303,6 +299,7 @@ def downgrade() -> None:
     op.drop_index('uq_team_end_stage', table_name='team_task_stages', postgresql_where=sa.text("stage_type = 'END' AND deleted_at IS NULL"))
     op.drop_index(op.f('ix_team_task_stages_updated_at'), table_name='team_task_stages')
     op.drop_table('team_task_stages')
+    op.drop_table('team_permissions')
     op.drop_table('team_members')
     op.drop_index('uq_server_flag', table_name='team_configs', postgresql_where=sa.text('team_id IS NULL'))
     op.drop_table('team_configs')
